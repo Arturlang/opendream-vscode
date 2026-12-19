@@ -55,10 +55,12 @@ function makeChecker() {
 }
 
 /** Copy test/world into dir and compile it; returns the .json */
-function compileWorld(bins, dir) {
+function compileWorld(bins, dir, prepare) {
     const src = path.join(__dirname, 'world');
     for (const f of fs.readdirSync(src))
         fs.copyFileSync(path.join(src, f), path.join(dir, f));
+    if (prepare)
+        prepare(dir);
     const r = cp.spawnSync(bins.compiler, ['--suppress-unimplemented', '--define', 'CBT', 'game.dme'], { cwd: dir, encoding: 'utf8', windowsHide: true });
     if (r.status !== 0)
         throw new Error('compile failed: ' + r.stdout);

@@ -35,6 +35,11 @@
 			out("value", hr_value())
 		if("maxx")
 			out("maxx", world.maxx)
+		if("sound")
+			// res_sound() is in res.dm of the resource test only
+			var/p = text2path("/proc/res_sound")
+			if(p)
+				call(p)()
 		if("reboot")
 			world.Reboot()
 	out("done", c)

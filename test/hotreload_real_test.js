@@ -14,12 +14,16 @@ const odRoot = t.odRoot();
 const root = t.scratchDir('hotreload-real');
 const { check, finish } = t.makeChecker();
 let port = 27700 + Math.floor(Math.random() * 200);
+const only = (t.option('--only') || '').split(',').filter(Boolean);
+const want = name => !only.length || only.includes(name);
 
-async function startWorld(bins, dir, noDebug) {
-    const json = t.compileWorld(bins, dir);
+/** extra: {prepare(dir) before the compile, client: true for one client with resource debug logs} */
+async function startWorld(bins, dir, noDebug, extra = {}) {
+    const json = t.compileWorld(bins, dir, extra.prepare);
     const cfg = {
-        serverExe: bins.server, clientExe: null, json, cwd: dir, serverPort: port++, clients: 0, serverCvars: [],
-        clientCvars: [], breakOnRuntime: false, noDebug, stopOnEntry: false, endWhenClientsClose: true, hotReload: true,
+        serverExe: bins.server, clientExe: extra.client ? bins.client : null, json, cwd: dir, serverPort: port++,
+        clients: extra.client ? 1 : 0, serverCvars: [], clientCvars: [], clientArgs: ['--loglevel', 'opendream.res=Debug'],
+        breakOnRuntime: false, noDebug, stopOnEntry: false, endWhenClientsClose: false, hotReload: true,
     };
     const v = new t.FakeVsc(cfg);
     const w = { v, dir, results: [], boots: [] };
@@ -81,7 +85,7 @@ async function main() {
     const bins = paths.resolve(odRoot);
 
     // Debugging
-    {
+    if (want('debug')) {
         const dir = path.join(root, 'debug');
         fs.mkdirSync(dir, { recursive: true });
         const w = await startWorld(bins, dir, false);
@@ -118,6 +122,9 @@ async function main() {
         const p = r4 && r4.problems && r4.problems[0];
         check('refused edit: not applied, needs reboot, state Reboot needed', r4 && !r4.applied && p && p.needs === 'reboot' && w.hr.state === 'reboot',
             JSON.stringify(r4));
+        const maxxLine = t.markLine(dir, 'maxx = 7');
+        check('refused var change: file and line of the declaration (--var-locations)',
+            p && p.file && path.resolve(p.file) === path.join(dir, 'game.dm') && p.line === maxxLine, p && `${p.file}:${p.line} want ${maxxLine}`);
         const m0 = await ask(w, 'maxx');
         check('refused edit: the world keeps the old setting', m0 && m0[1] === '5', JSON.stringify(m0));
         const rb = await w.v.session.serverRequest('reboot', {});
@@ -137,7 +144,7 @@ async function main() {
     }
 
     // Run Without Debugging
-    {
+    if (want('nodebug')) {
         const dir = path.join(root, 'nodebug');
         fs.mkdirSync(dir, { recursive: true });
         const w = await startWorld(bins, dir, true);
@@ -147,7 +154,84 @@ async function main() {
         check('Ctrl+F5: stop ends every process', await stopWorld(w));
     }
 
+    // Resources with a client: an icon on screen and a played sound, both changed on disk and saved alone; the
+    // reload reads them again and the client fetches both again
+    const icons = [path.join(odRoot, 'TestGame/icons/hanoi.dmi'), path.join(odRoot, 'TestGame/icons/mob.dmi')];
+    if (want('resources') && bins.client && icons.every(f => fs.existsSync(f))) {
+        t.clientEnv(root);
+        const dir = path.join(root, 'resources');
+        fs.mkdirSync(dir, { recursive: true });
+        const w = await startWorld(bins, dir, false, {
+            client: true,
+            prepare: d => {
+                fs.copyFileSync(icons[0], path.join(d, 'r.dmi'));
+                fs.writeFileSync(path.join(d, 's.wav'), wav(800));
+                fs.writeFileSync(path.join(d, 'res.dm'), RES_DM);
+                fs.writeFileSync(path.join(d, 'game.dme'), '#include "game.dm"\n#include "res.dm"\n');
+            },
+        });
+        const loggedIn = await t.until(() => t.readOut(dir).some(l => l[0] === 'login'), 60000);
+        await ask(w, 'sound');
+        // The client has the icon and the sound once it asked for them
+        await t.sleep(2000);
+        check('resource save: client logged in and heard the sound', loggedIn && t.readOut(dir).some(l => l[0] === 'played'));
+        const updates = () => w.v.logLines.filter(l => /^\[client1\].*Resource id \d+ was updated, reloading/.test(l)).length;
+        // One file at a time, so each count belongs to that file
+        for (const [name, change] of [
+            ['icon', () => fs.copyFileSync(icons[1], path.join(dir, 'r.dmi'))],
+            ['sound', () => fs.writeFileSync(path.join(dir, 's.wav'), wav(1600))],
+        ]) {
+            const n = w.results.length;
+            const seen = updates();
+            change();
+            w.hr.saved(path.join(dir, name === 'icon' ? 'r.dmi' : 's.wav'));
+            await t.until(() => w.results.length > n, 60000);
+            const r = w.results[n];
+            check(`${name} saved alone: applied, read again by the server`, r && r.applied && r.counts.resources === 1, JSON.stringify(r && r.counts));
+            const fetched = await t.until(() => updates() > seen, 10000);
+            check(`${name} saved alone: the client fetches it again`, fetched);
+        }
+        check('resources: stop ends every process', await stopWorld(w));
+        fs.writeFileSync(path.join(dir, 'session_log.txt'), w.v.logLines.join('\n'));
+    } else {
+        console.log('skip resource case: no client or no TestGame icons in the OpenDream folder');
+    }
+
     finish();
+}
+
+const RES_DM = `/obj/res_obj
+	icon = 'r.dmi'
+
+/mob/Login()
+	..()
+	if(!loc)
+		loc = locate(1, 1, 1)
+	new /obj/res_obj(loc)
+	out("login", 1)
+
+/proc/res_sound()
+	world << sound('s.wav')
+	out("played", 1)
+`;
+
+/** A silent 8 kHz mono WAV of n samples */
+function wav(n) {
+    const b = Buffer.alloc(44 + n);
+    b.write('RIFF', 0);
+    b.writeUInt32LE(36 + n, 4);
+    b.write('WAVEfmt ', 8);
+    b.writeUInt32LE(16, 16);
+    b.writeUInt16LE(1, 20);
+    b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(8000, 24);
+    b.writeUInt32LE(8000, 28);
+    b.writeUInt16LE(1, 32);
+    b.writeUInt16LE(8, 34);
+    b.write('data', 36);
+    b.writeUInt32LE(n, 40);
+    b.fill(128, 44);
+    return b;
 }
 
 main().catch(e => { console.error('FAIL', e.stack || e.message); process.exit(1); });

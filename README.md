@@ -115,13 +115,16 @@ configuration, or use **OpenDream: Toggle Hot Reload** for the running world.
 - The world takes the change between two ticks, whole or not at all. The debugger does not pause the world
   for it. Calls that run or sleep finish on the old code; new calls run the new code. Line breakpoints are sent
   again after each reload.
-- A change hot reload cannot do (for example a changed initializer of an existing global, a world setting)
-  is marked in the Problems panel with what it needs: a **reboot** (`world.Reboot()` loads all of the new
-  compile) or a **rebuild** (the json is from another DMCompiler build: rebuild OpenDream and restart). A
-  notification offers **Reboot** (calls `world.Reboot()`, no compile, no preLaunchTask) or **Restart** (stop
-  and start the session, with its compile).
-- A saved icon, sound or other resource file is read again by the server and the clients ask for it again;
-  no compile is needed for it.
+- A change hot reload cannot do (a changed `parent_type`, a var that became static, a changed initializer of
+  an existing global, a `/world` setting, another `.dmf`) is marked in the Problems panel on its line with
+  what it needs. Nearly always a **reboot**: on OpenDream `world.Reboot()` starts a new server process that
+  loads all of the new compile, and the change is held until then. A **rebuild** only when the compile is
+  from another DMCompiler build than the server: rebuild OpenDream, then restart. A notification offers
+  **Reboot** (calls `world.Reboot()`, no compile, no preLaunchTask) or **Restart** (stop and start the
+  session, with its compile).
+- Resource files (icons, sounds) and the `.dmf` saved since the server read them are read again with each
+  reload, and the clients fetch them again. A resource saved alone needs no compile: the newest compile is
+  sent again. A resource the server sent without keeping it in memory is not seen as changed (see below).
 - When the skin (`.dmf`) or client script changed, a notification offers **Reconnect Clients**: every client
   joins again and loads the new interface. The world does not reboot.
 - Each reload is logged in the Debug Console with its counts (procs changed, added, removed, types, vars...).
@@ -140,10 +143,14 @@ Show Problems when there are markers.
 
 How it talks to the server: custom requests on the debugger connection, also under Ctrl+F5 (the extension
 then keeps the debugger connection with no breakpoints). `hotreload` `{json}` answers
-`{applied, counts, problems: [{file, line, message, needs}], nextBoot}`; `reboot`; `reconnectclients`;
-`hotreloadresource` `{file}`. A reboot loads the newest compile; the server says so with
-`$opendream/rebooting` and then `$opendream/ready` with a higher `boot`. With an OpenDream DMCompiler that has
-no `--output` option, the extension compiles through a temporary `<name>.odhr.dme` beside the .dme instead.
+`{applied, counts, problems: [{file, line, message, needs}], nextBoot}`; `reboot`; `reconnectclients`. A
+reboot loads the newest compile; the server says so with `$opendream/rebooting` and then `$opendream/ready`
+with a higher `boot`. The reload compile adds `--var-locations` (refused var changes get their line) and
+`--output`. An older DMCompiler without them still works: no lines for var problems, and a temporary
+`<name>.odhr.dme` beside the .dme instead of `--output`.
+
+Known gap (server side): an icon the server only sent by its hash, without reading it into memory, is not
+seen as changed when its file is saved; the clients keep the old one until a reboot. Sounds work.
 
 ## Tests
 

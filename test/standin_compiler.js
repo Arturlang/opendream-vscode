@@ -6,6 +6,13 @@ const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2);
+// STANDIN_UNKNOWN=output,var-locations: options this "older compiler" does not know, as DMCompiler says it
+for (const name of (process.env.STANDIN_UNKNOWN || '').split(',').filter(Boolean)) {
+    if (args.includes('--' + name)) {
+        console.log(`Unknown arg '${name}'`);
+        process.exit(1);
+    }
+}
 const oi = args.indexOf('--output');
 const dme = args.filter(a => /\.dme$/i.test(a)).pop();
 const out = oi >= 0 ? args[oi + 1] : dme.replace(/\.dme$/i, '.json');

@@ -251,17 +251,51 @@ async function main() {
         check('stop ends every process', await stopWorld(w));
     }
 
-    // 8. A resource save: hotreloadresource with the file, no compile
+    // 8. A resource save alone: "hotreload" of the json of the next boot copied, no compile; with code: one
+    // "hotreload", no "hotreloadresource"
     if (want(8)) {
         const dir = caseDir('resource');
         const w = await startWorld(dir);
+        fs.writeFileSync(path.join(dir, 'game.json'), '{"next boot": 1}');
         const icon = path.join(dir, 'icon.dmi');
         fs.writeFileSync(icon, 'x');
         w.hr.saved(icon);
-        await t.until(() => standinLog(dir).some(l => l.command === 'hotreloadresource'), 10000);
-        const req = standinLog(dir).find(l => l.command === 'hotreloadresource');
-        check('resource save: hotreloadresource with the file', req && req.arguments.file === icon);
+        await t.until(() => w.results.length === 1, 10000);
+        const req = standinLog(dir).find(l => l.command === 'hotreload');
+        const sent = req && fs.readFileSync(req.arguments.json, 'utf8');
+        check('resource save: hotreload of the next-boot json', req && req.arguments.json === path.join(dir, 'game.hotreload.json')
+            && sent === '{"next boot": 1}', sent);
         check('resource save: no compile', !fs.existsSync(path.join(dir, 'compilers')));
+        w.hr.saved(icon);
+        w.hr.saved(edit(dir, '"v1"', '"v2"'));
+        await t.until(() => w.results.length === 2, 10000);
+        const cmds = standinLog(dir).map(l => l.command);
+        check('resource with code: one compile, one hotreload, no hotreloadresource',
+            cmds.filter(c => c === 'hotreload').length === 2 && !cmds.includes('hotreloadresource') && fs.existsSync(path.join(dir, 'compilers')));
+        check('stop ends every process', await stopWorld(w));
+    }
+
+    // 9. An older DMCompiler: no --var-locations, then no --output (a wrapper .dme); the reload still goes
+    if (want(9)) {
+        process.env.STANDIN_UNKNOWN = 'var-locations,output';
+        process.env.STANDIN_COMPILE_MS = '100';
+        const dir = caseDir('oldcompiler');
+        const w = await startWorld(dir);
+        w.hr.saved(edit(dir, '"v1"', '"v2"'));
+        await t.until(() => w.results.length === 1, 20000);
+        const req = standinLog(dir).find(l => l.command === 'hotreload');
+        const made = req && JSON.parse(fs.readFileSync(req.arguments.json, 'utf8'));
+        check('older compiler: reload sent through the wrapper, no var locations',
+            made && made.args.includes('game.odhr.dme') && !made.args.includes('--var-locations'), JSON.stringify(made && made.args));
+        check('older compiler: no wrapper left', !fs.readdirSync(dir).some(n => /\.odhr\./.test(n)), fs.readdirSync(dir).join(' '));
+        delete process.env.STANDIN_UNKNOWN;
+        w.hr.noOutputOption = false;
+        w.hr.noVarLocations = false;
+        w.hr.saved(edit(dir, '"v2"', '"v3"'));
+        await t.until(() => w.results.length === 2, 20000);
+        const last = standinLog(dir).filter(l => l.command === 'hotreload').pop();
+        const args = JSON.parse(fs.readFileSync(last.arguments.json, 'utf8')).args;
+        check('new compiler: --var-locations and --output', args.includes('--var-locations') && args.includes('--output'), JSON.stringify(args));
         check('stop ends every process', await stopWorld(w));
     }
 
