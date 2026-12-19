@@ -68,7 +68,7 @@ Launch configuration fields: `dme`, `compile` (false: skip the compile), `openDr
    `world.log` and runtimes show in the Debug Console.
 4. Stop (Shift+F5), the server exiting or crashing, the last client window closing, or VS Code closing: every
    process of the session is killed by PID with its child tree (`taskkill /T`). If VS Code itself is killed, a
-   small watchdog (a hidden PowerShell started with the session) kills them; the server also shuts down by
+   small watchdog (a hidden node process, lib/guard.js, started with the session) kills them; the server also shuts down by
    itself when the debugger connection drops.
 
 Ctrl+F5 (or **OpenDream: Run Without Debugging**, or the `OD run` button in the status bar) runs the same
