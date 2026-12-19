@@ -33,6 +33,8 @@
 			out("outer", dbg_outer(5))
 		if("value")
 			out("value", hr_value())
+		if("maxx")
+			out("maxx", world.maxx)
 		if("reboot")
 			world.Reboot()
 	out("done", c)

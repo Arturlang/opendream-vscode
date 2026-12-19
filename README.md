@@ -11,19 +11,33 @@ No code is copied from the DreamMaker extension (GPL-3.0); this one is MIT, as O
 
 ## Install
 
-    python -I tools/vscode-opendream/pack.py          # makes opendream-od-debug-<version>.vsix here
+This repository is the extension alone; it does not contain OpenDream. Make the `.vsix` from a clone:
+
+    python -I pack.py [out.vsix]          # default: opendream-od-debug-<version>.vsix in this folder
 
 Then in VS Code: Extensions view, `...` menu, **Install from VSIX...**, pick the file (or
 `code --install-extension <file>`; for Insiders `code-insiders`). Nothing to build: plain JavaScript, no
 dependencies.
 
+## Point it at OpenDream
+
+The extension runs the OpenDream programs of a folder you give in the `opendreamDebug.path` setting (user or
+workspace settings), or in `openDreamPath` of one launch configuration. Either:
+
+- a built OpenDream checkout: `git clone --recursive` OpenDream, then `dotnet build OpenDream.slnx -c Release`.
+  The extension uses `bin/Content.Server/OpenDreamServer`, `bin/Content.Client/OpenDreamClient` and
+  `bin/DMCompiler/DMCompiler`. **OpenDream: Build OpenDream** rebuilds it later.
+- or a release folder with `server/` (server and DMCompiler) and `client/` side by side.
+
+Hot reload needs an OpenDream server that has the hot reload requests (see "Hot reload"); with an older one,
+F5 and the debugger work as before and a reload reports that the server refused it.
+
 ## Set up a game folder
 
-1. Build OpenDream (`dotnet build OpenDream.slnx -c Release`) or use a release folder.
-2. Copy `templates/launch.json` to `<game>/.vscode/launch.json` (for /tg/: `templates/tg/launch.json`).
-3. Put the settings of `templates/settings.json` (or `templates/tg/settings.json`) into `<game>/.vscode/settings.json`
+1. Copy `templates/launch.json` to `<game>/.vscode/launch.json` (for /tg/: `templates/tg/launch.json`).
+2. Put the settings of `templates/settings.json` (or `templates/tg/settings.json`) into `<game>/.vscode/settings.json`
    and set `opendreamDebug.path` to the OpenDream folder.
-4. Optional: `templates/tasks.json` for Ctrl+Shift+B (compile only).
+3. Optional: `templates/tasks.json` for Ctrl+Shift+B (compile only).
 
 F5 with no launch.json also works: it uses the settings and the first .dme in the folder.
 
@@ -39,9 +53,10 @@ F5 with no launch.json also works: it uses the settings and the first .dme in th
 | `opendreamDebug.serverCvars`, `clientCvars` | | `name=value` each |
 | `opendreamDebug.breakOnRuntime` | false | first state of the **Runtime errors** box in the Breakpoints view |
 | `opendreamDebug.endWhenClientsClose` | true | closing the last game window ends the session |
+| `opendreamDebug.notifications` | all true | hot reload notification kinds: `rebuild` (edits that need a reboot or rebuild, failed reloads), `reconnect` (skin or client script changed) |
 
 Launch configuration fields: `dme`, `compile` (false: skip the compile), `openDreamPath`, `stopOnEntry`,
-`clients`, `serverCvars`, `clientCvars`.
+`clients`, `serverCvars`, `clientCvars`, `hotReload` (default true).
 
 ## How F5 behaves
 
@@ -84,9 +99,65 @@ Cost: the server checks one flag before each DM instruction (about 2-4 % on a ti
 Release build, also without a debugger); attaching the debugger with no breakpoints adds nothing measurable.
 A breakpoint costs only when hit (its opcode is patched into the proc).
 
+## Hot reload
+
+When you save a file of the game (a `.dm`, `.dme`, `.dmf`, `.dmm` under the folder of the .dme), the extension
+compiles the game again and the running world takes the change without a restart, also under Run Without
+Debugging (Ctrl+F5). Set `"hotReload": false` in the launch configuration to turn it off for that
+configuration, or use **OpenDream: Toggle Hot Reload** for the running world.
+
+- The compile uses the same DMCompiler and `opendreamDebug.compilerArgs` as F5 and writes a second json beside
+  the running one (`<name>.hotreload.json`); the running json is not compiled over. Only saved files count:
+  the compile reads the files on disk. Saves close together are taken as one (300 ms); a save during a compile
+  stops that compile and starts a new one. There is never more than one compiler, and none is left when the
+  session ends or VS Code closes.
+- Compile errors go to the Problems panel on their lines and the world is not asked to reload.
+- The world takes the change between two ticks, whole or not at all. The debugger does not pause the world
+  for it. Calls that run or sleep finish on the old code; new calls run the new code. Line breakpoints are sent
+  again after each reload.
+- A change hot reload cannot do (for example a changed initializer of an existing global, a world setting)
+  is marked in the Problems panel with what it needs: a **reboot** (`world.Reboot()` loads all of the new
+  compile) or a **rebuild** (the json is from another DMCompiler build: rebuild OpenDream and restart). A
+  notification offers **Reboot** (calls `world.Reboot()`, no compile, no preLaunchTask) or **Restart** (stop
+  and start the session, with its compile).
+- A saved icon, sound or other resource file is read again by the server and the clients ask for it again;
+  no compile is needed for it.
+- When the skin (`.dmf`) or client script changed, a notification offers **Reconnect Clients**: every client
+  joins again and loads the new interface. The world does not reboot.
+- Each reload is logged in the Debug Console with its counts (procs changed, added, removed, types, vars...).
+
+The status bar shows the state of the world: `Reading source` (compiling), `Hot reload` (ready), `Reloading`,
+`Reboot needed`, `Rebuild needed`, `Hot reload failed` (compile error or refused request), `Hot reload off`.
+Click it for the world actions: Reboot World, Restart, Reconnect Clients, Turn Hot Reload On/Off, Stop, and
+Show Problems when there are markers.
+
+| Command | |
+|---|---|
+| **OpenDream: Reboot World** | `world.Reboot()` of the running world; the debugger stays attached |
+| **OpenDream: Reconnect Clients** | every client joins again (new skin, client script, resources) |
+| **OpenDream: Show World Actions** | the menu of the status bar item |
+| **OpenDream: Toggle Hot Reload** | turn hot reload off or on for the running world |
+
+How it talks to the server: custom requests on the debugger connection, also under Ctrl+F5 (the extension
+then keeps the debugger connection with no breakpoints). `hotreload` `{json}` answers
+`{applied, counts, problems: [{file, line, message, needs}], nextBoot}`; `reboot`; `reconnectclients`;
+`hotreloadresource` `{file}`. A reboot loads the newest compile; the server says so with
+`$opendream/rebooting` and then `$opendream/ready` with a higher `boot`. With an OpenDream DMCompiler that has
+no `--output` option, the extension compiles through a temporary `<name>.odhr.dme` beside the .dme instead.
+
 ## Tests
 
-- `tools/odharness/regress/cases/od_debugger` (regress, OD only): the adapter in the server, through DAP.
-- `node test/session_test.js <OpenDream folder> <scratch dir>`: this extension's adapter and process handling
-  with the real server and client, without VS Code: breakpoint through the extension, Stop, server crash,
-  Ctrl+F5, closing the client, and the extension host killed. Each checks every PID is gone.
+Plain node, no VS Code, no window gets focus. Give the OpenDream build with `--od <folder>` or the
+`OPENDREAM_PATH` environment variable; `--scratch <dir>` keeps the files (default: a new temp folder).
+
+- `node test/activate_test.js`: activate() with a stub `vscode`: commands, debug type, tasks, status bar.
+- `node test/session_test.js [--no-client]`: the adapter and process handling with the real server and client
+  (world in `test/world`): breakpoint, Stop, server crash, Ctrl+F5, closing the client, world reboot, the
+  extension host killed. Each checks every PID is gone.
+- `node test/hotreload_test.js [--only 2,5]`: hot reload against stand-in server and compiler programs
+  (`test/standin_*.js`) and the real DMCompiler for compile errors: the second json, saves during a compile,
+  stop during a compile, compile errors, refused edits, reboot, Ctrl+F5, toggle, resources.
+- `node test/extension_test.js`: what the user sees, with a stub `vscode` and the stand-ins: status bar
+  states, Problems markers, notifications and their actions, commands, VS Code closing during a compile.
+- `node test/hotreload_real_test.js`: hot reload against a real OpenDream server that has the hot reload
+  requests: a save changes what the running world does, reboot, breakpoints after a reload.
