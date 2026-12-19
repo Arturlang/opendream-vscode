@@ -9,7 +9,8 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
-FILES = ["package.json", "extension.js", "README.md", "LICENSE.txt", "lib/paths.js", "lib/proc.js", "lib/session.js"]
+FILES = ["package.json", "extension.js", "README.md", "LICENSE.txt"] + sorted(
+    p.relative_to(HERE).as_posix() for p in (HERE / "lib").glob("*.js"))
 
 
 def main(a):

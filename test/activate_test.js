@@ -1,12 +1,14 @@
 'use strict';
 // Loads extension.js with a stub 'vscode' module: activate() registers everything package.json promises,
 // F5 with no launch.json resolves, and the task provider gives a compile task with the DMCompiler matcher.
-//   node test/activate_test.js <OpenDream folder> <game folder with a .dme>
+//   node test/activate_test.js --od <OpenDream folder> [--game <folder with a .dme>]   (or OPENDREAM_PATH)
 const Module = require('module');
 const path = require('path');
 const pkg = require('../package.json');
+const t = require('./common');
 
-const [odRoot, gameDir] = process.argv.slice(2);
+const odRoot = t.odRoot();
+const gameDir = t.option('--game') || path.join(__dirname, 'world');
 const registered = { commands: [], debugTypes: [], taskTypes: [] };
 const conf = {
     path: odRoot, dme: '', compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], serverPort: 25566,
