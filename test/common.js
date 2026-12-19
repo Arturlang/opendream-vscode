@@ -59,7 +59,7 @@ function compileWorld(bins, dir) {
     const src = path.join(__dirname, 'world');
     for (const f of fs.readdirSync(src))
         fs.copyFileSync(path.join(src, f), path.join(dir, f));
-    const r = cp.spawnSync(bins.compiler, ['--suppress-unimplemented', '--define', 'CBT', 'game.dme'], { cwd: dir, encoding: 'utf8' });
+    const r = cp.spawnSync(bins.compiler, ['--suppress-unimplemented', '--define', 'CBT', 'game.dme'], { cwd: dir, encoding: 'utf8', windowsHide: true });
     if (r.status !== 0)
         throw new Error('compile failed: ' + r.stdout);
     return path.join(dir, 'game.json');
@@ -134,6 +134,13 @@ function childPids(pid) {
     return (r.stdout || '').split(/\s+/).filter(Boolean).map(Number);
 }
 
+/** Names of a process's children (a conhost.exe child is a console window) */
+function childNames(pid) {
+    const ps = `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | ForEach-Object { $_.Name }`;
+    const r = cp.spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', windowsHide: true });
+    return (r.stdout || '').split(/\s+/).filter(Boolean);
+}
+
 /** Every process with this executable path (the tests' own compilers: by path, never by name alone) */
 function pidsOfExe(exe) {
     const ps = `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq '${exe.replace(/'/g, "''")}' } | ForEach-Object { $_.ProcessId }`;
@@ -147,5 +154,5 @@ async function allGone(pids, ms = 10000) {
 
 module.exports = {
     option, odRoot, scratchDir, sleep, until, makeChecker, compileWorld, markLine, cmd, readOut, clientEnv,
-    FakeVsc, childPids, pidsOfExe, allGone,
+    FakeVsc, childPids, childNames, pidsOfExe, allGone,
 };

@@ -72,7 +72,7 @@ async function main() {
         if (withClient)
             await t.until(() => v.session.clients.length === 1, 60000);
         const pids = v.session.pids();
-        cp.spawnSync('taskkill', ['/PID', String(v.session.server.pid), '/F']);
+        cp.spawnSync('taskkill', ['/PID', String(v.session.server.pid), '/F'], { windowsHide: true });
         await v.event('terminated', 10000);
         check('server crash ends the session and its client', await t.allGone(pids));
     }
@@ -98,7 +98,7 @@ async function main() {
         await configure(v, []);
         await t.until(() => v.session.clients.length === 1, 60000);
         const pids = v.session.pids();
-        cp.spawnSync('taskkill', ['/PID', String(v.session.clients[0].pid), '/F']);
+        cp.spawnSync('taskkill', ['/PID', String(v.session.clients[0].pid), '/F'], { windowsHide: true });
         await v.event('terminated', 10000);
         check('closing the client ends the session', await t.allGone(pids));
     }
@@ -133,15 +133,20 @@ async function main() {
         const childArgs = [__filename, '--od', odRoot, '--scratch', scratch, '--host-child', String(port)];
         if (!withClient)
             childArgs.push('--no-client');
-        const host = cp.spawn(process.execPath, childArgs, { stdio: ['ignore', 'pipe', 'inherit'] });
+        const host = cp.spawn(process.execPath, childArgs, { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true, detached: true });
         let pids = null;
+        let children = null;
         host.stdout.on('data', d => {
+            const c = /CHILDREN (.*)/.exec(d.toString());
+            if (c)
+                children = JSON.parse(c[1]);
             const m = /PIDS (.*)/.exec(d.toString());
             if (m)
                 pids = JSON.parse(m[1]);
         });
         await t.until(() => pids, 120000);
-        cp.spawnSync('taskkill', ['/PID', String(host.pid), '/F']);  // the host only, not its tree
+        cp.spawnSync('taskkill', ['/PID', String(host.pid), '/F'], { windowsHide: true });  // the host only, not its tree
+        check('no console window for the client', children && !children.some(n => /conhost/i.test(n)), JSON.stringify(children));
         check('host killed: guard ends server and client', pids && await t.allGone(pids, 15000), JSON.stringify(pids));
     }
 
@@ -157,6 +162,10 @@ async function hostChild() {
     if (withClient)
         await t.until(() => v.session.clients.length === 1, 60000);
     await t.sleep(1500);  // the guard reads its file at the end; let it write
+    // This host has no console, as VS Code's extension host: a client console window would show as a conhost
+    // child (the server's conhost has no window: it is started hidden)
+    const names = v.session.clients.flatMap(c => t.childNames(c.pid));
+    console.log('CHILDREN ' + JSON.stringify(names));
     console.log('PIDS ' + JSON.stringify(v.session.pids()));
     setInterval(() => {}, 1000);
 }
