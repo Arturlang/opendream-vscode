@@ -2,7 +2,7 @@
   "name": "opendream-od-debug",
   "displayName": "OpenDream Launch and Debug",
   "description": "F5 for DM games on OpenDream: compile with DMCompiler, start the server and clients, debug DM code. Works beside the DreamMaker Language Client.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "opendream-local",
   "license": "MIT",
   "engines": {
@@ -75,6 +75,16 @@
           "type": "boolean",
           "default": true,
           "description": "End the session when every client window started by it is closed."
+        },
+        "opendreamDebug.notifications": {
+          "type": "object",
+          "properties": {
+            "rebuild": { "type": "boolean", "default": true, "description": "Hot reload edits that need a reboot or rebuild, and failed reloads." },
+            "reconnect": { "type": "boolean", "default": true, "description": "Skin or client script changes: offer Reconnect Clients." }
+          },
+          "additionalProperties": false,
+          "default": { "rebuild": true, "reconnect": true },
+          "markdownDescription": "Hot reload notification kinds to show. The status bar, the Problems panel and the Debug Console show them always."
         }
       }
     },
@@ -120,6 +130,11 @@
                 "type": "array",
                 "items": { "type": "string" },
                 "description": "Added to opendreamDebug.clientCvars."
+              },
+              "hotReload": {
+                "type": "boolean",
+                "default": true,
+                "description": "Reload supported changes into the running world on save, also under Run Without Debugging."
               }
             }
           }
@@ -206,6 +221,26 @@
       {
         "command": "opendreamDebug.buildEngine",
         "title": "Build OpenDream (engine source)",
+        "category": "OpenDream"
+      },
+      {
+        "command": "opendreamDebug.rebootWorld",
+        "title": "Reboot World",
+        "category": "OpenDream"
+      },
+      {
+        "command": "opendreamDebug.reconnectClients",
+        "title": "Reconnect Clients",
+        "category": "OpenDream"
+      },
+      {
+        "command": "opendreamDebug.showWorldActions",
+        "title": "Show World Actions",
+        "category": "OpenDream"
+      },
+      {
+        "command": "opendreamDebug.toggleHotReload",
+        "title": "Toggle Hot Reload",
         "category": "OpenDream"
       }
     ]

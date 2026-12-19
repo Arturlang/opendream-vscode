@@ -2,62 +2,43 @@
 // Loads extension.js with a stub 'vscode' module: activate() registers everything package.json promises,
 // F5 with no launch.json resolves, and the task provider gives a compile task with the DMCompiler matcher.
 //   node test/activate_test.js --od <OpenDream folder> [--game <folder with a .dme>]   (or OPENDREAM_PATH)
-const Module = require('module');
 const path = require('path');
 const pkg = require('../package.json');
 const t = require('./common');
+const { makeStub } = require('./vscode_stub');
 
 const odRoot = t.odRoot();
 const gameDir = t.option('--game') || path.join(__dirname, 'world');
-const registered = { commands: [], debugTypes: [], taskTypes: [] };
 const conf = {
     path: odRoot, dme: '', compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], serverPort: 25566,
     startClient: true, clientCount: 1, serverCvars: [], clientCvars: [], breakOnRuntime: false, endWhenClientsClose: true,
+    notifications: { rebuild: true, reconnect: true },
 };
-const disposable = { dispose() {} };
-class Task { constructor(definition, scope, name, source, execution, matcher) { Object.assign(this, { definition, scope, name, source, execution, matcher }); } }
-const vscode = {
-    workspace: { workspaceFolders: [{ uri: { fsPath: gameDir } }], getConfiguration: () => ({ get: k => conf[k] }) },
-    window: {
-        createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
-        createStatusBarItem: () => ({ show() {}, dispose() {} }),
-        showErrorMessage: m => { throw new Error('error shown: ' + m); },
-    },
-    debug: {
-        registerDebugConfigurationProvider: (t, p) => { registered.debugTypes.push(t); registered.provider = registered.provider || p; return disposable; },
-        registerDebugAdapterDescriptorFactory: (t, f) => { registered.factory = f; return disposable; },
-    },
-    tasks: { registerTaskProvider: (t, p) => { registered.taskTypes.push(t); registered.tasks = p; return disposable; } },
-    commands: { registerCommand: c => { registered.commands.push(c); return disposable; } },
-    Task, ProcessExecution: class { constructor(exe, args, opts) { Object.assign(this, { exe, args, opts }); } },
-    TaskScope: { Workspace: 2 }, TaskGroup: { Build: 'build' }, TaskRevealKind: { Silent: 2 },
-    StatusBarAlignment: { Left: 1 }, DebugConfigurationProviderTriggerKind: { Dynamic: 2 },
-    EventEmitter: class { constructor() { this.event = () => disposable; } fire() {} dispose() {} },
-    DebugAdapterInlineImplementation: class { constructor(a) { this.adapter = a; } },
-};
-const load = Module._load;
-Module._load = function (name, ...rest) { return name === 'vscode' ? vscode : load.call(this, name, ...rest); };
-
-let failed = 0;
-const check = (name, ok, detail) => { failed += !ok; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' (' + detail + ')' : ''}`); };
+const { rec } = makeStub(gameDir, conf);
+const { check, finish } = t.makeChecker();
 
 const ext = require('../extension.js');
 ext.activate({ subscriptions: [] });
 const wanted = pkg.contributes.commands.map(c => c.command).sort();
-check('commands of package.json registered', JSON.stringify(registered.commands.sort()) === JSON.stringify(wanted), registered.commands.join(','));
-check('debug type registered', registered.debugTypes.includes('opendream-od') && !!registered.factory);
-const cfg = registered.provider.resolveDebugConfiguration(undefined, {});
+const got = Object.keys(rec.commands).sort();
+check('commands of package.json registered', JSON.stringify(got) === JSON.stringify(wanted), got.join(','));
+check('debug type registered', rec.debugTypes.includes('opendream-od') && !!rec.factory);
+const cfg = rec.provider.resolveDebugConfiguration(undefined, {});
 check('F5 with no launch.json resolves', cfg.type === 'opendream-od' && cfg.request === 'launch' && cfg.__folder === gameDir);
-const tasks = registered.tasks.provideTasks();
-const compile = tasks.find(t => t.definition.action === 'compile');
+const tasks = rec.tasks.provideTasks();
+const compile = tasks.find(x => x.definition.action === 'compile');
 check('compile task', compile && compile.matcher === '$opendream-dmcompiler' && compile.execution.exe.endsWith('DMCompiler.exe')
     && compile.execution.args.slice(0, 3).join(' ') === '--suppress-unimplemented --define CBT', compile && compile.execution.args.join(' '));
-const engine = tasks.find(t => t.definition.action === 'build-engine');
+const engine = tasks.find(x => x.definition.action === 'build-engine');
 check('engine build task without node reuse', !engine || (engine.execution.opts.env.MSBUILDDISABLENODEREUSE === '1'
     && engine.execution.args.includes('-p:UseSharedCompilation=false')));
-const desc = registered.factory.createDebugAdapterDescriptor({ configuration: cfg });
+check('hot reload launch option, default on', pkg.contributes.debuggers[0].configurationAttributes.launch.properties.hotReload.default === true);
+check('a save handler and a resource watcher', rec.saveHandlers.length === 1 && rec.watchers.length === 1 && /dmi/.test(rec.watchers[0].glob));
+const desc = rec.factory.createDebugAdapterDescriptor({ id: 's1', configuration: cfg });
 check('inline adapter made', desc.adapter && typeof desc.adapter.handleMessage === 'function');
+const status = rec.items.find(i => i.shown && /Hot reload/.test(i.text));
+check('status bar shows Hot reload for the new world', !!status, rec.items.map(i => i.text).join(' | '));
 desc.adapter.dispose();
+check('status bar item hidden when the world ends', status && !status.shown);
 ext.deactivate();
-console.log(failed ? `${failed} failed` : 'all ok');
-process.exit(failed ? 1 : 0);
+finish();

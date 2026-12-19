@@ -5,6 +5,7 @@ const vscode = require('vscode');
 const path = require('path');
 const paths = require('./lib/paths');
 const { OdSession } = require('./lib/session');
+const { forSession, STATES, RESOURCE } = require('./lib/hotreload');
 
 const TYPE = 'opendream-od';
 const sessions = new Set();
@@ -133,10 +134,16 @@ class AdapterFactory {
             endWhenClientsClose: s.get('endWhenClientsClose'),
             noDebug: !!config.noDebug,
             stopOnEntry: !!config.stopOnEntry,
+            hotReload: config.hotReload !== false,
+            // Stand-in programs of the tests (test/extension_test.js)
+            serverPrefix: config.__serverPrefix,
         };
+        if (config.__serverExe)
+            cfg.serverExe = config.__serverExe;
         const emitter = new vscode.EventEmitter();
         const od = new OdSession(cfg, msg => emitter.fire(msg), line => output.appendLine(line));
         sessions.add(od);
+        worlds.add(session, od, { bins, dme, config });
         const adapter = {
             onDidSendMessage: emitter.event,
             handleMessage: msg => od.handle(msg),
@@ -149,6 +156,237 @@ class AdapterFactory {
         return new vscode.DebugAdapterInlineImplementation(adapter);
     }
 }
+
+const STATE_ICONS = {
+    reading: '$(sync~spin)', idle: '$(flame)', reloading: '$(sync~spin)', reboot: '$(warning)',
+    rebuild: '$(error)', failed: '$(error)', off: '$(circle-slash)',
+};
+
+/** Running worlds of this window: hot reload, its status bar item, Problems markers and world actions */
+class Worlds {
+    constructor() {
+        this.list = [];  // {session, od, hr, config, folder, compile, problems}
+    }
+
+    init(context) {
+        this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, -1);
+        this.item.command = 'opendreamDebug.showWorldActions';
+        this.diagnostics = vscode.languages.createDiagnosticCollection('opendream-hotreload');
+        context.subscriptions.push(this.item, this.diagnostics);
+        context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc => this.saved(doc.uri.fsPath)));
+        const watcher = vscode.workspace.createFileSystemWatcher(`**/*.{${[...RESOURCE].map(e => e.slice(1)).join(',')}}`);
+        watcher.onDidChange(uri => this.saved(uri.fsPath));
+        watcher.onDidCreate(uri => this.saved(uri.fsPath));
+        context.subscriptions.push(watcher);
+        if (vscode.debug.onDidChangeActiveDebugSession)
+            context.subscriptions.push(vscode.debug.onDidChangeActiveDebugSession(() => this.render()));
+    }
+
+    add(session, od, info) {
+        const w = { session, od, hr: null, config: info.config, bins: info.bins, dme: info.dme, compile: [], problems: [] };
+        this.list.push(w);
+        if (od.cfg.hotReload)
+            this.startHotReload(w);
+        od.on('ended', () => {
+            this.list = this.list.filter(x => x !== w);
+            this.renderDiagnostics();
+            this.render();
+        });
+        od.on('rebooting', () => od.output('The world is rebooting.', 'console'));
+        this.render();
+        return w;
+    }
+
+    startHotReload(w) {
+        if (!w.bins.compiler) {
+            w.od.output('Hot reload is off: DMCompiler was not found next to the server.', 'important');
+            return;
+        }
+        const hr = forSession(w.od, {
+            compiler: w.config.__compilerExe || w.bins.compiler,
+            compilerPrefix: w.config.__compilerPrefix,
+            compilerArgs: settings().get('compilerArgs'),
+            dme: w.dme,
+            json: w.od.cfg.json,
+            log: line => output.appendLine(line),
+        });
+        hr.onState = () => this.render();
+        hr.onDiagnostics = d => {
+            if (d.compile)
+                w.compile = d.compile;
+            if (d.problems)
+                w.problems = d.problems;
+            this.renderDiagnostics();
+        };
+        hr.onResult = r => this.notify(w, r);
+        w.hr = hr;
+    }
+
+    saved(file) {
+        for (const w of this.list) {
+            if (w.hr)
+                w.hr.saved(file);
+        }
+    }
+
+    /** The world of the focused debug session, else the newest */
+    current() {
+        const active = vscode.debug.activeDebugSession;
+        return this.list.find(w => active && w.session.id === active.id) || this.list[this.list.length - 1];
+    }
+
+    render() {
+        const w = this.current();
+        if (!w) {
+            this.item.hide();
+            return;
+        }
+        const state = w.hr ? w.hr.state : 'off';
+        this.item.text = `${STATE_ICONS[state]} ${STATES[state]}`;
+        this.item.tooltip = 'OpenDream: world actions';
+        this.item.show();
+    }
+
+    renderDiagnostics() {
+        const byFile = new Map();
+        const put = (file, d) => {
+            if (!byFile.has(file))
+                byFile.set(file, []);
+            byFile.get(file).push(d);
+        };
+        for (const w of this.list) {
+            for (const c of w.compile) {
+                const line = Math.max(0, c.line - 1);
+                const col = Math.max(0, c.column - 1);
+                const severity = c.severity === 'error' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning;
+                const d = new vscode.Diagnostic(new vscode.Range(line, col, line, col + 1), c.message, severity);
+                d.source = 'DMCompiler (hot reload)';
+                d.code = c.code;
+                put(c.file, d);
+            }
+            for (const p of w.problems) {
+                const line = Math.max(0, p.line - 1);
+                const text = `${p.message} (hot reload: needs a ${p.needs})`;
+                const severity = p.needs === 'rebuild' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning;
+                const d = new vscode.Diagnostic(new vscode.Range(line, 0, line, 1000), text, severity);
+                d.source = 'OpenDream hot reload';
+                put(p.file || w.dme, d);
+            }
+        }
+        this.diagnostics.clear();
+        for (const [file, list] of byFile)
+            this.diagnostics.set(vscode.Uri.file(file), list);
+    }
+
+    async notify(w, r) {
+        const kinds = settings().get('notifications') || {};
+        if (r.compileFailed)
+            return;  // the status bar and the Problems panel say it
+        if (r.error) {
+            if (kinds.rebuild !== false)
+                this.ask(w, vscode.window.showErrorMessage, `OpenDream hot reload failed: ${r.error}`, ['Restart', 'Show Problems']);
+            return;
+        }
+        if (r.problems.length && kinds.rebuild !== false) {
+            if (r.problems.some(p => p.needs === 'rebuild'))
+                this.ask(w, vscode.window.showErrorMessage, `OpenDream: ${r.problems.length} change(s) need a rebuild and restart.`, ['Restart', 'Show Problems']);
+            else
+                this.ask(w, vscode.window.showWarningMessage, `OpenDream: ${r.problems.length} change(s) need a world reboot.`, ['Reboot', 'Restart', 'Show Problems']);
+        }
+        if (r.counts && r.counts.interface && kinds.reconnect !== false)
+            this.ask(w, vscode.window.showInformationMessage, 'OpenDream: the skin or client script changed.', ['Reconnect Clients']);
+    }
+
+    async ask(w, show, text, actions) {
+        const pick = await show(text, ...actions);
+        if (pick)
+            await this.action(w, pick);
+    }
+
+    async action(w, name) {
+        if (!w)
+            return;
+        switch (name) {
+            case 'Reboot': {
+                const r = await w.od.serverRequest('reboot', {});
+                if (!r.success)
+                    vscode.window.showErrorMessage(`OpenDream: reboot failed: ${r.message}`);
+                break;
+            }
+            case 'Reconnect Clients': {
+                const r = await w.od.serverRequest('reconnectclients', {});
+                if (!r.success)
+                    vscode.window.showErrorMessage(`OpenDream: reconnect failed: ${r.message}`);
+                else
+                    w.od.output(`Reconnect: ${(r.body && r.body.clients) || 0} client(s) told to join again.`, 'console');
+                break;
+            }
+            case 'Restart': {
+                const config = Object.assign({}, w.session.configuration);
+                const folder = w.session.workspaceFolder;
+                await vscode.debug.stopDebugging(w.session);
+                await vscode.debug.startDebugging(folder, config, { noDebug: !!config.noDebug });
+                break;
+            }
+            case 'Stop':
+                await vscode.debug.stopDebugging(w.session);
+                break;
+            case 'Show Problems':
+                await vscode.commands.executeCommand('workbench.actions.view.problems');
+                break;
+            case 'Toggle Hot Reload':
+                this.toggle(w);
+                break;
+        }
+    }
+
+    toggle(w) {
+        if (!w)
+            return;
+        if (!w.hr) {
+            if (w.od.cfg.noDebug && !w.od.internal) {
+                vscode.window.showInformationMessage('OpenDream: this world was started with hot reload off and no debugger; restart it to use hot reload.');
+                return;
+            }
+            this.startHotReload(w);
+        } else {
+            w.hr.setEnabled(!w.hr.enabled);
+        }
+        this.render();
+    }
+
+    async showActions() {
+        const w = this.current();
+        if (!w) {
+            vscode.window.showInformationMessage('OpenDream: no world is running.');
+            return;
+        }
+        const items = ['Reboot', 'Restart', 'Reconnect Clients', 'Toggle Hot Reload', 'Stop'];
+        if (w.compile.length || w.problems.length)
+            items.push('Show Problems');
+        const labels = {
+            Reboot: 'Reboot World (world.Reboot(), no compile)', Restart: 'Restart (compile and start again)',
+            'Reconnect Clients': 'Reconnect Clients', 'Toggle Hot Reload': w.hr && w.hr.enabled ? 'Turn Hot Reload Off' : 'Turn Hot Reload On',
+            Stop: 'Stop', 'Show Problems': 'Show Problems',
+        };
+        const pick = await vscode.window.showQuickPick(items.map(id => ({ label: labels[id], id })), { placeHolder: 'OpenDream world' });
+        if (pick)
+            await this.action(w, pick.id);
+    }
+
+    command(name) {
+        return () => {
+            const w = this.current();
+            if (!w) {
+                vscode.window.showInformationMessage('OpenDream: no world is running.');
+                return undefined;
+            }
+            return this.action(w, name);
+        };
+    }
+}
+
+const worlds = new Worlds();
 
 class TaskProvider {
     provideTasks() {
@@ -205,6 +443,11 @@ function activate(context) {
             vscode.window.showErrorMessage(`OpenDream: ${e.message}`);
         }
     }));
+    worlds.init(context);
+    context.subscriptions.push(vscode.commands.registerCommand('opendreamDebug.rebootWorld', worlds.command('Reboot')));
+    context.subscriptions.push(vscode.commands.registerCommand('opendreamDebug.reconnectClients', worlds.command('Reconnect Clients')));
+    context.subscriptions.push(vscode.commands.registerCommand('opendreamDebug.toggleHotReload', worlds.command('Toggle Hot Reload')));
+    context.subscriptions.push(vscode.commands.registerCommand('opendreamDebug.showWorldActions', () => worlds.showActions()));
     context.subscriptions.push(vscode.commands.registerCommand('opendreamDebug.run', () => startSession(true)));
     context.subscriptions.push(vscode.commands.registerCommand('opendreamDebug.debug', () => startSession(false)));
     context.subscriptions.push(vscode.commands.registerCommand('opendreamDebug.buildEngine', async () => {

@@ -1,0 +1,89 @@
+'use strict';
+// A stub 'vscode' module for loading extension.js in plain node. It records what the extension shows and
+// sets; messages answer with the first queued pick (stub.answers) or nothing.
+const Module = require('module');
+
+function makeStub(gameDir, conf) {
+    const disposable = { dispose() {} };
+    const rec = {
+        commands: {}, debugTypes: [], taskTypes: [], messages: [], diagnostics: new Map(), saveHandlers: [],
+        watchers: [], started: [], stopped: [], executed: [], items: [], answers: [],
+    };
+    class Task { constructor(definition, scope, name, source, execution, matcher) { Object.assign(this, { definition, scope, name, source, execution, matcher }); } }
+    class EventEmitter {
+        constructor() {
+            this.listeners = [];
+            this.event = f => { this.listeners.push(f); return disposable; };
+        }
+        fire(e) { for (const f of this.listeners) f(e); }
+        dispose() { this.listeners = []; }
+    }
+    const message = kind => (text, ...actions) => {
+        rec.messages.push({ kind, text, actions });
+        const pick = rec.answers.shift();
+        return Promise.resolve(pick && actions.includes(pick) ? pick : undefined);
+    };
+    const vscode = {
+        workspace: {
+            workspaceFolders: [{ uri: { fsPath: gameDir } }],
+            getConfiguration: () => ({ get: k => conf[k] }),
+            onDidSaveTextDocument: f => { rec.saveHandlers.push(f); return disposable; },
+            createFileSystemWatcher: glob => {
+                const w = { glob, change: [], create: [], onDidChange: f => w.change.push(f), onDidCreate: f => w.create.push(f), dispose() {} };
+                rec.watchers.push(w);
+                return w;
+            },
+        },
+        window: {
+            createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
+            createStatusBarItem: () => {
+                const item = { text: '', shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} };
+                rec.items.push(item);
+                return item;
+            },
+            showErrorMessage: message('error'),
+            showWarningMessage: message('warning'),
+            showInformationMessage: message('info'),
+            showQuickPick: items => Promise.resolve(Promise.resolve(items).then(list => {
+                rec.messages.push({ kind: 'pick', items: list.map(i => i.label) });
+                const want = rec.answers.shift();
+                return list.find(i => i.id === want || i.label === want);
+            })),
+            setStatusBarMessage: () => disposable,
+        },
+        languages: {
+            createDiagnosticCollection: () => ({
+                set: (uri, list) => rec.diagnostics.set(uri.fsPath, list),
+                clear: () => rec.diagnostics.clear(),
+                dispose() {},
+            }),
+        },
+        debug: {
+            activeDebugSession: undefined,
+            registerDebugConfigurationProvider: (t, p) => { rec.debugTypes.push(t); rec.provider = rec.provider || p; return disposable; },
+            registerDebugAdapterDescriptorFactory: (t, f) => { rec.factory = f; return disposable; },
+            onDidChangeActiveDebugSession: () => disposable,
+            startDebugging: (folder, config, opts) => { rec.started.push({ folder, config, opts }); return Promise.resolve(true); },
+            stopDebugging: s => { rec.stopped.push(s); return Promise.resolve(); },
+        },
+        tasks: { registerTaskProvider: (t, p) => { rec.taskTypes.push(t); rec.tasks = p; return disposable; } },
+        commands: {
+            registerCommand: (c, f) => { rec.commands[c] = f; return disposable; },
+            executeCommand: (c, ...a) => { rec.executed.push([c, ...a]); return Promise.resolve(); },
+        },
+        Task, ProcessExecution: class { constructor(exe, args, opts) { Object.assign(this, { exe, args, opts }); } },
+        TaskScope: { Workspace: 2 }, TaskGroup: { Build: 'build' }, TaskRevealKind: { Silent: 2 },
+        StatusBarAlignment: { Left: 1 }, DebugConfigurationProviderTriggerKind: { Dynamic: 2 },
+        DiagnosticSeverity: { Error: 0, Warning: 1 },
+        Range: class { constructor(l1, c1, l2, c2) { Object.assign(this, { start: { line: l1, character: c1 }, end: { line: l2, character: c2 } }); } },
+        Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
+        Uri: { file: p => ({ fsPath: p }) },
+        EventEmitter,
+        DebugAdapterInlineImplementation: class { constructor(a) { this.adapter = a; } },
+    };
+    const load = Module._load;
+    Module._load = function (name, ...rest) { return name === 'vscode' ? vscode : load.call(this, name, ...rest); };
+    return { vscode, rec };
+}
+
+module.exports = { makeStub };
