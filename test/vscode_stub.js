@@ -7,7 +7,7 @@ function makeStub(gameDir, conf) {
     const disposable = { dispose() {} };
     const rec = {
         commands: {}, debugTypes: [], taskTypes: [], messages: [], diagnostics: new Map(), saveHandlers: [],
-        watchers: [], started: [], stopped: [], executed: [], items: [], answers: [],
+        watchers: [], started: [], stopped: [], executed: [], items: [], answers: [], progress: [],
     };
     class Task { constructor(definition, scope, name, source, execution, matcher) { Object.assign(this, { definition, scope, name, source, execution, matcher }); } }
     class EventEmitter {
@@ -44,11 +44,29 @@ function makeStub(gameDir, conf) {
             showErrorMessage: message('error'),
             showWarningMessage: message('warning'),
             showInformationMessage: message('info'),
-            showQuickPick: items => Promise.resolve(Promise.resolve(items).then(list => {
+            showQuickPick: (items, opts) => Promise.resolve(Promise.resolve(items).then(list => {
                 rec.messages.push({ kind: 'pick', items: list.map(i => i.label) });
                 const want = rec.answers.shift();
-                return list.find(i => i.id === want || i.label === want);
+                const found = list.find(i => i.id === want || i.label === want);
+                if (opts && opts.canPickMany)
+                    return found ? [found] : [];
+                return found;
             })),
+            showInputBox: () => Promise.resolve(rec.answers.shift()),
+            // rec.cancelOnProgress: the user presses Cancel at the first progress with bytes
+            withProgress: (opts, task) => {
+                const cancelers = [];
+                const progress = {
+                    report: p => {
+                        rec.progress.push(p);
+                        if (rec.cancelOnProgress && p.increment > 0) {
+                            rec.cancelOnProgress = false;
+                            for (const f of cancelers) f();
+                        }
+                    },
+                };
+                return task(progress, { onCancellationRequested: f => { cancelers.push(f); return disposable; } });
+            },
             setStatusBarMessage: () => disposable,
         },
         languages: {
@@ -73,7 +91,7 @@ function makeStub(gameDir, conf) {
         },
         Task, ProcessExecution: class { constructor(exe, args, opts) { Object.assign(this, { exe, args, opts }); } },
         TaskScope: { Workspace: 2 }, TaskGroup: { Build: 'build' }, TaskRevealKind: { Silent: 2 },
-        StatusBarAlignment: { Left: 1 }, DebugConfigurationProviderTriggerKind: { Dynamic: 2 },
+        StatusBarAlignment: { Left: 1 }, DebugConfigurationProviderTriggerKind: { Dynamic: 2 }, ProgressLocation: { Notification: 15 },
         DiagnosticSeverity: { Error: 0, Warning: 1 },
         Range: class { constructor(l1, c1, l2, c2) { Object.assign(this, { start: { line: l1, character: c1 }, end: { line: l2, character: c2 } }); } },
         Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },

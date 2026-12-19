@@ -18,7 +18,7 @@ const { rec } = makeStub(gameDir, conf);
 const { check, finish } = t.makeChecker();
 
 const ext = require('../extension.js');
-ext.activate({ subscriptions: [] });
+ext.activate({ subscriptions: [], globalStorageUri: { fsPath: path.join(require('os').tmpdir(), 'od-vscode-test-storage') } });
 const wanted = pkg.contributes.commands.map(c => c.command).sort();
 const got = Object.keys(rec.commands).sort();
 check('commands of package.json registered', JSON.stringify(got) === JSON.stringify(wanted), got.join(','));

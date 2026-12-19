@@ -2,7 +2,7 @@
   "name": "opendream-od-debug",
   "displayName": "OpenDream Launch and Debug",
   "description": "F5 for DM games on OpenDream: compile with DMCompiler, start the server and clients, debug DM code. Works beside the DreamMaker Language Client.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "opendream-local",
   "license": "MIT",
   "engines": {
@@ -26,6 +26,16 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Folder with the OpenDream programs: a built OpenDream checkout (with `bin/Content.Server`, `bin/Content.Client`, `bin/DMCompiler`) or a release folder (with `server/` and `client/`)."
+        },
+        "opendreamDebug.version": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "OpenDream release to download and run (Windows): a tag such as `good-2026-12-18-3`, or `latest`. Empty: use `opendreamDebug.path`. A launch configuration can set `version` for one game."
+        },
+        "opendreamDebug.releaseRepository": {
+          "type": "string",
+          "default": "Arturlang/OpenDream",
+          "markdownDescription": "GitHub repository (`owner/name`) whose releases `opendreamDebug.version` names."
         },
         "opendreamDebug.dme": {
           "type": "string",
@@ -135,6 +145,10 @@
                 "type": "boolean",
                 "default": true,
                 "description": "Reload supported changes into the running world on save, also under Run Without Debugging."
+              },
+              "version": {
+                "type": "string",
+                "description": "OpenDream release for this game: a tag or latest. Overrides opendreamDebug.version and openDreamPath."
               }
             }
           }
@@ -241,6 +255,16 @@
       {
         "command": "opendreamDebug.toggleHotReload",
         "title": "Toggle Hot Reload",
+        "category": "OpenDream"
+      },
+      {
+        "command": "opendreamDebug.downloadRelease",
+        "title": "Download Release",
+        "category": "OpenDream"
+      },
+      {
+        "command": "opendreamDebug.manageReleases",
+        "title": "Delete Downloaded Releases",
         "category": "OpenDream"
       }
     ]

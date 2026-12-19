@@ -37,7 +37,7 @@ const diagsOf = file => rec.diagnostics.get(file) || [];
 
 async function main() {
     const ext = require('../extension.js');
-    ext.activate({ subscriptions: [] });
+    ext.activate({ subscriptions: [], globalStorageUri: { fsPath: path.join(require('os').tmpdir(), 'od-vscode-test-storage') } });
     const config = rec.provider.resolveDebugConfiguration(undefined, {});
     Object.assign(config, {
         clients: 0, __serverExe: process.execPath, __serverPrefix: [path.join(__dirname, 'standin_server.js')],

@@ -93,6 +93,11 @@ function connect() {
             case 'hotReload': {
                 let reply = { applied: true, counts: { procs: 1 }, problems: [] };
                 try { reply = JSON.parse(fs.readFileSync('standin_reply.json', 'utf8')); } catch { /* default */ }
+                if (reply.unknown) {
+                    // An older OpenDream without hot reload
+                    respond(req, undefined, `Unknown request "${req.command}"`);
+                    break;
+                }
                 const exists = fs.existsSync(req.arguments.json);
                 const body = {
                     applied: !!reply.applied && exists,

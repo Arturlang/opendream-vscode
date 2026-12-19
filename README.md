@@ -28,9 +28,32 @@ workspace settings), or in `openDreamPath` of one launch configuration. Either:
   The extension uses `bin/Content.Server/OpenDreamServer`, `bin/Content.Client/OpenDreamClient` and
   `bin/DMCompiler/DMCompiler`. **OpenDream: Build OpenDream** rebuilds it later.
 - or a release folder with `server/` (server and DMCompiler) and `client/` side by side.
+- or no local OpenDream at all: set `opendreamDebug.version` and the extension downloads that release (below).
 
 Hot reload needs an OpenDream server that has the hot reload requests (see "Hot reload"); with an older one,
-F5 and the debugger work as before and a reload reports that the server refused it.
+the Debug Console says "This OpenDream version has no hot reload" once, and F5 and the debugger work as before.
+
+## Download a release
+
+Set `opendreamDebug.version` to a release tag (for example `good-2026-12-18-3`) or to `latest`; a launch
+configuration can set `"version"` for one game, so a game can pin its engine. At F5 (or with
+**OpenDream: Download Release**) the extension gets the Windows server and client archives of that release from
+GitHub (`opendreamDebug.releaseRepository`, default `Arturlang/OpenDream`), with a progress notification you can
+cancel, unpacks them into its own storage folder (one folder per tag) and runs from there.
+`opendreamDebug.path` is not used while a version is set.
+
+- A tag already downloaded is used with no network request, so a pinned tag works offline.
+- `latest` asks GitHub at most once per VS Code session; offline it takes the newest tag already downloaded.
+- Only `https` to `api.github.com`, `github.com` and the GitHub asset hosts it redirects to; a plain
+  User-Agent, no token, nothing about you or your project in the requests.
+- Each archive is written under a temporary name, its size checked against GitHub's, and unpacked with the
+  `tar.exe` of Windows (Windows 10 and later) only after its list of entries has none that point outside the
+  folder. The folder gets the tag's name only when all of it is there. A failed or cancelled download leaves
+  nothing and says what failed.
+- **OpenDream: Delete Downloaded Releases** lists the downloaded versions (tag, build, date) and deletes the
+  picked ones. The Debug Console and the status bar tooltip name the version that runs (tag and build).
+- The releases have no Linux server archive: on Linux the extension says so; use `opendreamDebug.path` with a
+  build there. The releases need the .NET 10 runtime.
 
 ## Set up a game folder
 
@@ -54,9 +77,11 @@ F5 with no launch.json also works: it uses the settings and the first .dme in th
 | `opendreamDebug.breakOnRuntime` | false | first state of the **Runtime errors** box in the Breakpoints view |
 | `opendreamDebug.endWhenClientsClose` | true | closing the last game window ends the session |
 | `opendreamDebug.notifications` | all true | hot reload notification kinds: `rebuild` (edits that need a reboot or rebuild, failed reloads), `reconnect` (skin or client script changed) |
+| `opendreamDebug.version` | | release to download and run: a tag or `latest`; empty: `opendreamDebug.path` |
+| `opendreamDebug.releaseRepository` | `Arturlang/OpenDream` | GitHub repository of the releases |
 
-Launch configuration fields: `dme`, `compile` (false: skip the compile), `openDreamPath`, `stopOnEntry`,
-`clients`, `serverCvars`, `clientCvars`, `hotReload` (default true).
+Launch configuration fields: `dme`, `compile` (false: skip the compile), `openDreamPath`, `version`,
+`stopOnEntry`, `clients`, `serverCvars`, `clientCvars`, `hotReload` (default true).
 
 ## How F5 behaves
 
@@ -168,3 +193,7 @@ Plain node, no VS Code, no window gets focus. Give the OpenDream build with `--o
   states, Problems markers, notifications and their actions, commands, VS Code closing during a compile.
 - `node test/hotreload_real_test.js`: hot reload against a real OpenDream server that has the hot reload
   requests: a save changes what the running world does, reboot, breakpoints after a reload.
+- `node test/release_test.js`: release download against a stand-in GitHub on localhost (no network): download
+  and run, already there, `latest`, offline, cancel, wrong size, `..` entries, Linux, delete.
+- `node test/release_real_test.js --storage <dir>`: one real download from GitHub into `<dir>` (kept: a second
+  run makes no request), then F5 with a breakpoint on its server.

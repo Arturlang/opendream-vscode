@@ -299,6 +299,25 @@ async function main() {
         check('stop ends every process', await stopWorld(w));
     }
 
+    // 10. A server without hot reload: said once, hot reload off, the session goes on
+    if (want(10)) {
+        process.env.STANDIN_COMPILE_MS = '100';
+        const dir = caseDir('nohotreload');
+        fs.writeFileSync(path.join(dir, 'standin_reply.json'), JSON.stringify({ unknown: true }));
+        const w = await startWorld(dir);
+        w.hr.saved(edit(dir, '"v1"', '"v2"'));
+        await t.until(() => w.results.length === 1, 20000);
+        check('no hot reload in the server: state off, result says unsupported', w.hr.state === 'off' && w.results[0].unsupported);
+        check('no hot reload: not taken as a failure', !w.states.includes('failed'), w.states.join(','));
+        check('no hot reload: later saves send nothing', !w.hr.saved(path.join(dir, 'game.dm')));
+        w.hr.setEnabled(true);
+        check('no hot reload: cannot be turned on', w.hr.state === 'off');
+        const said = w.v.events.filter(e => e.event === 'output' && /no hot reload/.test(e.body.output));
+        check('no hot reload: said in the Debug Console', said.length >= 1);
+        check('no hot reload: the session goes on', !w.v.session.ended && w.v.session.sock);
+        check('stop ends every process', await stopWorld(w));
+    }
+
     finish();
 }
 

@@ -6,6 +6,7 @@ const path = require('path');
 const paths = require('./lib/paths');
 const { OdSession } = require('./lib/session');
 const { forSession, STATES, RESOURCE } = require('./lib/hotreload');
+const { Releases, CancelToken } = require('./lib/release');
 
 const TYPE = 'opendream-od';
 const sessions = new Set();
@@ -20,8 +21,61 @@ function folderOf(config) {
     return (config && config.__folder) || (folders[0] && folders[0].uri.fsPath);
 }
 
+let releases;  // Releases in the extension's global storage
+
+function versionOf(config) {
+    return ((config && config.version) || settings().get('version') || '').trim();
+}
+
+function releasesFor() {
+    const repo = (settings().get('releaseRepository') || 'Arturlang/OpenDream').trim();
+    if (releases.repo !== repo)
+        releases = new Releases({ storage: releases.storage, repo, log: releases.log });
+    return releases;
+}
+
+/** The programs: a downloaded release when a version is set, else opendreamDebug.path / openDreamPath */
 function binaries(config) {
+    if (config && config.__odRoot)
+        return paths.resolve(config.__odRoot);
+    const version = versionOf(config);
+    if (version) {
+        const r = releasesFor();
+        const tag = r.localTag(version);
+        if (!tag)
+            throw new Error(`OpenDream ${version} is not downloaded yet: start a session or run "OpenDream: Download Release".`);
+        return paths.resolve(r.folder(tag));
+    }
     return paths.resolve((config && config.openDreamPath) || settings().get('path'));
+}
+
+/** Download a version with a progress notification that can be cancelled; resolves {tag, commit, folder} */
+function ensureRelease(version) {
+    const r = releasesFor();
+    const why = r.unsupported();
+    if (why)
+        return Promise.reject(new Error(why));
+    const tag = version === 'latest' ? null : version;
+    if (tag && r.local(tag))
+        return Promise.resolve(r.local(tag));
+    return vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification, title: 'OpenDream', cancellable: true,
+    }, async (progress, cancel) => {
+        const token = new CancelToken();
+        cancel.onCancellationRequested(() => token.cancel());
+        let last = 0;
+        return r.ensure(version, (message, fraction) => {
+            const step = fraction === undefined ? undefined : Math.max(0, fraction * 100 - last);
+            if (fraction !== undefined)
+                last = fraction * 100;
+            progress.report({ message, increment: step });
+        }, token);
+    });
+}
+
+function releaseError(e) {
+    const text = e.cancelled ? 'the download was cancelled; nothing was kept.' : `the download failed: ${e.message}`;
+    vscode.window.showErrorMessage(`OpenDream: ${text}`);
 }
 
 function dmeOf(folder, config) {
@@ -95,6 +149,17 @@ class ConfigProvider {
 
     async resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
         const dir = config.__folder;
+        const version = versionOf(config);
+        if (version) {
+            try {
+                const rel = await ensureRelease(version);
+                config.__odRoot = rel.folder;
+                config.__odRelease = { tag: rel.tag, commit: rel.commit };
+            } catch (e) {
+                releaseError(e);
+                return undefined;
+            }
+        }
         try {
             binaries(config);
             dmeOf(dir, config);
@@ -144,6 +209,11 @@ class AdapterFactory {
         const od = new OdSession(cfg, msg => emitter.fire(msg), line => output.appendLine(line));
         sessions.add(od);
         worlds.add(session, od, { bins, dme, config });
+        const rel = config.__odRelease;
+        if (rel)
+            od.output(`OpenDream ${rel.tag} (build ${rel.commit}), downloaded release.`, 'console');
+        else
+            od.output(`OpenDream server ${bins.server}.`, 'console');
         const adapter = {
             onDidSendMessage: emitter.event,
             handleMessage: msg => od.handle(msg),
@@ -243,7 +313,9 @@ class Worlds {
         }
         const state = w.hr ? w.hr.state : 'off';
         this.item.text = `${STATE_ICONS[state]} ${STATES[state]}`;
-        this.item.tooltip = 'OpenDream: world actions';
+        const rel = w.config.__odRelease;
+        const running = rel ? `OpenDream ${rel.tag} (${rel.commit})` : 'OpenDream';
+        this.item.tooltip = `${running}: world actions`;
         this.item.show();
     }
 
@@ -282,6 +354,10 @@ class Worlds {
         const kinds = settings().get('notifications') || {};
         if (r.compileFailed)
             return;  // the status bar and the Problems panel say it
+        if (r.unsupported) {
+            vscode.window.showInformationMessage('OpenDream: this OpenDream version has no hot reload. F5 and breakpoints work as before.');
+            return;
+        }
         if (r.error) {
             if (kinds.rebuild !== false)
                 this.ask(w, vscode.window.showErrorMessage, `OpenDream hot reload failed: ${r.error}`, ['Restart', 'Show Problems']);
@@ -426,9 +502,58 @@ function startSession(noDebug) {
     return vscode.debug.startDebugging(folder, { type: TYPE, request: 'launch', name: 'OpenDream', noDebug }, { noDebug });
 }
 
+async function downloadCommand() {
+    let version = versionOf();
+    if (!version) {
+        version = await vscode.window.showInputBox({
+            prompt: 'OpenDream release to download: a tag (good-...) or latest', value: 'latest',
+        });
+        if (!version)
+            return;
+        version = version.trim();
+    }
+    try {
+        const rel = await ensureRelease(version);
+        const how = rel.downloaded ? 'downloaded' : 'already downloaded';
+        vscode.window.showInformationMessage(`OpenDream ${rel.tag} (${rel.commit}) ${how}.`);
+    } catch (e) {
+        releaseError(e);
+    }
+}
+
+async function manageCommand() {
+    const r = releasesFor();
+    const have = r.list();
+    if (!have.length) {
+        vscode.window.showInformationMessage('OpenDream: no release is downloaded.');
+        return;
+    }
+    const picks = await vscode.window.showQuickPick(have.map(h => ({
+        label: h.tag, description: `build ${h.commit}`, detail: `${h.folder}, downloaded ${h.downloaded || '?'}`, tag: h.tag,
+    })), { canPickMany: true, placeHolder: 'Downloaded OpenDream releases: pick the ones to delete' });
+    if (!picks || !picks.length)
+        return;
+    const inUse = new Set(worlds.list.map(w => w.config.__odRelease && w.config.__odRelease.tag).filter(Boolean));
+    for (const p of picks) {
+        if (inUse.has(p.tag)) {
+            vscode.window.showWarningMessage(`OpenDream ${p.tag} is running; stop it first.`);
+            continue;
+        }
+        try {
+            r.remove(p.tag);
+        } catch (e) {
+            vscode.window.showErrorMessage(`OpenDream: cannot delete ${p.tag}: ${e.message}`);
+        }
+    }
+}
+
 function activate(context) {
     output = vscode.window.createOutputChannel('OpenDream');
     context.subscriptions.push(output);
+    const storage = (context.globalStorageUri && context.globalStorageUri.fsPath) || context.globalStoragePath;
+    releases = new Releases({ storage: path.join(storage, 'releases'), log: line => output.appendLine(line) });
+    context.subscriptions.push(vscode.commands.registerCommand('opendreamDebug.downloadRelease', downloadCommand));
+    context.subscriptions.push(vscode.commands.registerCommand('opendreamDebug.manageReleases', manageCommand));
     context.subscriptions.push(vscode.debug.registerDebugConfigurationProvider(TYPE, new ConfigProvider()));
     context.subscriptions.push(vscode.debug.registerDebugConfigurationProvider(TYPE, new ConfigProvider(),
         vscode.DebugConfigurationProviderTriggerKind.Dynamic));
