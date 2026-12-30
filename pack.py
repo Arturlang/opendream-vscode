@@ -1,19 +1,31 @@
-"""Make the .vsix of this extension without vsce or npm (a .vsix is a zip with a manifest).
+"""Make the .vsix of this extension without vsce (a .vsix is a zip with a manifest).
 
+    npm install
+    npm run build
     python -I pack.py [out.vsix]
-
-Install it with "Extensions: Install from VSIX..." in VS Code, or `code --install-extension <file>`.
 """
 import json, sys, zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
-FILES = ["package.json", "extension.js", "README.md", "LICENSE.txt"] + sorted(
-    p.relative_to(HERE).as_posix() for p in (HERE / "lib").glob("*.js"))
+
+
+def compiled():
+    """The compiled files, one for each source file"""
+    files = []
+    for ts in sorted((HERE / "src").glob("*.ts")):
+        js = HERE / "out" / f"{ts.stem}.js"
+        if not js.exists():
+            sys.exit(f"out/{js.name} is missing. Run npm run build first.")
+        if js.stat().st_mtime < ts.stat().st_mtime:
+            sys.exit(f"out/{js.name} is older than its source. Run npm run build first.")
+        files.append(js.relative_to(HERE).as_posix())
+    return files
 
 
 def main(a):
+    files = ["package.json", "README.md", "LICENSE.txt"] + compiled()
     pkg = json.loads((HERE / "package.json").read_text("utf-8"))
     out = Path(a[0]) if a else HERE / f"{pkg['name']}-{pkg['version']}.vsix"
     ident = f"{pkg['publisher']}.{pkg['name']}"
@@ -51,7 +63,7 @@ def main(a):
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", types)
         z.writestr("extension.vsixmanifest", manifest)
-        for f in FILES:
+        for f in files:
             z.write(HERE / f, f"extension/{f}")
     print(f"{out} ({ident} {pkg['version']})")
 

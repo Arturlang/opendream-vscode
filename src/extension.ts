@@ -1,0 +1,199 @@
+// Builds, launches and debugs DM games on OpenDream. Language features stay with the DreamMaker Language Client.
+import * as path from 'path';
+import * as vscode from 'vscode';
+import {
+    dmeOf, ensureRelease, folderOf, initReleases, OdDebugConfig, programsOf, releases, setting, showError, showReleaseError, storageOf, TYPE, versionOf,
+} from './config';
+import { DapMessage } from './dap';
+import { jsonOf } from './paths';
+import { OdSession } from './session';
+import { buildEngine, compile, TaskProvider } from './tasks';
+import { Worlds } from './worlds';
+
+const LAUNCH = { type: TYPE, request: 'launch', name: 'OpenDream: compile and run' };
+
+let worlds: Worlds | undefined;
+
+class ConfigProvider implements vscode.DebugConfigurationProvider {
+    provideDebugConfigurations(): vscode.DebugConfiguration[] {
+        return [{ ...LAUNCH }];
+    }
+
+    resolveDebugConfiguration(folder: vscode.WorkspaceFolder | undefined, config: OdDebugConfig): OdDebugConfig | undefined {
+        // F5 with no launch.json
+        if (!config.type && !config.request)
+            Object.assign(config, LAUNCH);
+        try {
+            config.__folder = folder?.uri.fsPath || folderOf();
+        } catch (e) {
+            showError(e);
+            return undefined;
+        }
+        return config;
+    }
+
+    async resolveDebugConfigurationWithSubstitutedVariables(_folder: vscode.WorkspaceFolder | undefined,
+        config: OdDebugConfig): Promise<OdDebugConfig | undefined> {
+        const version = versionOf(config);
+        if (version) {
+            try {
+                const rel = await ensureRelease(version);
+                config.__odRoot = rel.folder;
+                config.__odRelease = { tag: rel.tag, commit: rel.commit };
+            } catch (e) {
+                showReleaseError(e);
+                return undefined;
+            }
+        }
+        try {
+            programsOf(config);
+            dmeOf(config);
+            if (config.compile !== false && !await compile(config))
+                throw new Error('compile failed; see the Problems panel.');
+        } catch (e) {
+            showError(e);
+            return undefined;
+        }
+        return config;
+    }
+}
+
+class AdapterFactory implements vscode.DebugAdapterDescriptorFactory {
+    constructor(private readonly running: Worlds, private readonly log: (line: string) => void) {}
+
+    createDebugAdapterDescriptor(session: vscode.DebugSession): vscode.DebugAdapterDescriptor {
+        const config = session.configuration as OdDebugConfig;
+        const programs = programsOf(config);
+        const dme = dmeOf(config);
+        const messages = new vscode.EventEmitter<vscode.DebugProtocolMessage>();
+        const od = new OdSession({
+            serverExe: config.__serverExe || programs.server,
+            serverPrefix: config.__serverPrefix,
+            clientExe: programs.client,
+            json: jsonOf(dme),
+            cwd: path.dirname(dme),
+            serverPort: setting('serverPort'),
+            clients: setting('startClient') ? config.clients ?? setting('clientCount') : 0,
+            serverCvars: [...setting('serverCvars'), ...(config.serverCvars || [])],
+            clientCvars: [...setting('clientCvars'), ...(config.clientCvars || [])],
+            breakOnRuntime: setting('breakOnRuntime'),
+            endWhenClientsClose: setting('endWhenClientsClose'),
+            noDebug: !!config.noDebug,
+            stopOnEntry: !!config.stopOnEntry,
+            hotReload: config.hotReload !== false,
+        }, msg => messages.fire(msg), this.log);
+        this.running.add(session, od, programs, dme);
+        const rel = config.__odRelease;
+        if (rel)
+            od.output(`OpenDream ${rel.tag} (build ${rel.commit}), downloaded release.`);
+        else
+            od.output(`OpenDream server ${programs.server}.`);
+        return new vscode.DebugAdapterInlineImplementation({
+            onDidSendMessage: messages.event,
+            handleMessage: msg => od.handle(msg as DapMessage),
+            dispose: () => {
+                od.dispose();
+                messages.dispose();
+            },
+        });
+    }
+}
+
+function startSession(noDebug: boolean): Thenable<boolean> {
+    return vscode.debug.startDebugging(vscode.workspace.workspaceFolders?.[0], { ...LAUNCH, noDebug }, { noDebug });
+}
+
+async function compileCommand(): Promise<void> {
+    try {
+        const ok = await compile();
+        vscode.window.setStatusBarMessage(ok ? 'OpenDream: compiled' : 'OpenDream: compile failed', 5000);
+    } catch (e) {
+        showError(e);
+    }
+}
+
+async function downloadCommand(): Promise<void> {
+    let version: string | undefined = versionOf();
+    if (!version) {
+        version = await vscode.window.showInputBox({
+            prompt: 'OpenDream release to download: a tag (good-...) or latest', value: 'latest',
+        });
+        version = version?.trim();
+        if (!version)
+            return;
+    }
+    try {
+        const rel = await ensureRelease(version);
+        const how = rel.isNew ? 'downloaded' : 'already downloaded';
+        void vscode.window.showInformationMessage(`OpenDream ${rel.tag} (${rel.commit}) ${how}.`);
+    } catch (e) {
+        showReleaseError(e);
+    }
+}
+
+async function deleteReleasesCommand(running: Worlds): Promise<void> {
+    const r = releases();
+    const have = r.list();
+    if (!have.length) {
+        void vscode.window.showInformationMessage('OpenDream: no release is downloaded.');
+        return;
+    }
+    const picks = await vscode.window.showQuickPick(have.map(h => ({
+        label: h.tag, description: `build ${h.commit}`, detail: `${h.folder}, downloaded ${h.downloaded}`, tag: h.tag,
+    })), { canPickMany: true, placeHolder: 'Downloaded OpenDream releases: pick the ones to delete' });
+    const inUse = running.tagsInUse();
+    for (const { tag } of picks || []) {
+        if (inUse.has(tag)) {
+            void vscode.window.showWarningMessage(`OpenDream ${tag} is running; stop it first.`);
+            continue;
+        }
+        try {
+            r.remove(tag);
+        } catch (e) {
+            void vscode.window.showErrorMessage(`OpenDream: cannot delete ${tag}: ${(e as Error).message}`);
+        }
+    }
+}
+
+function statusButton(command: string, text: string, tooltip: string): vscode.StatusBarItem {
+    const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
+    Object.assign(item, { command, text, tooltip });
+    item.show();
+    return item;
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+    const output = vscode.window.createOutputChannel('OpenDream');
+    const log = (line: string) => output.appendLine(line);
+    initReleases(storageOf(context), log);
+    const running = new Worlds();
+    worlds = running;
+
+    const commands: Record<string, () => unknown> = {
+        compile: compileCommand,
+        run: () => startSession(true),
+        debug: () => startSession(false),
+        buildEngine: () => buildEngine().catch(showError),
+        rebootWorld: () => running.command('reboot'),
+        reconnectClients: () => running.command('reconnect'),
+        toggleHotReload: () => running.command('toggleHotReload'),
+        showWorldActions: () => running.showActions(),
+        downloadRelease: downloadCommand,
+        manageReleases: () => deleteReleasesCommand(running),
+    };
+    context.subscriptions.push(
+        output,
+        running,
+        ...Object.entries(commands).map(([name, run]) => vscode.commands.registerCommand(`opendreamDebug.${name}`, run)),
+        vscode.debug.registerDebugConfigurationProvider(TYPE, new ConfigProvider()),
+        vscode.debug.registerDebugConfigurationProvider(TYPE, new ConfigProvider(), vscode.DebugConfigurationProviderTriggerKind.Dynamic),
+        vscode.debug.registerDebugAdapterDescriptorFactory(TYPE, new AdapterFactory(running, log)),
+        vscode.tasks.registerTaskProvider(TYPE, new TaskProvider(log)),
+        statusButton('opendreamDebug.compile', '$(gear) OD compile', 'OpenDream: compile the .dme'),
+        statusButton('opendreamDebug.run', '$(play) OD run', 'OpenDream: run without debugging (Ctrl+F5)'),
+    );
+}
+
+export function deactivate(): void {
+    worlds?.killAll();
+}

@@ -1,37 +1,45 @@
-'use strict';
-// Where the OpenDream programs are: a built checkout or a release folder.
-const fs = require('fs');
-const path = require('path');
+// Finds the OpenDream programs in a built checkout or a release folder
+import * as fs from 'fs';
+import * as path from 'path';
 
 const exe = process.platform === 'win32' ? '.exe' : '';
 
-const LAYOUTS = [
-    // Built checkout (dotnet build OpenDream.slnx)
+export interface Programs {
+    server: string;
+    client: string | null;
+    compiler: string | null;
+    /** The checkout, when it can be built */
+    source: string | null;
+}
+
+const LAYOUTS: { server: string; client: string; compiler: string; source?: string }[] = [
+    // Built checkout
     { server: 'bin/Content.Server/OpenDreamServer', client: 'bin/Content.Client/OpenDreamClient', compiler: 'bin/DMCompiler/DMCompiler', source: 'OpenDream.slnx' },
-    // Release folder: server/ and client/ side by side
+    // Release with server/ and client/ side by side
     { server: 'server/OpenDreamServer', client: 'client/OpenDreamClient', compiler: 'server/DMCompiler' },
-    // A server or client folder of a release given alone
+    // The server folder of a release
     { server: 'OpenDreamServer', client: '../client/OpenDreamClient', compiler: 'DMCompiler' },
 ];
 
-/** {server, client, compiler, source} absolute paths, or throws with what is missing */
-function resolve(root) {
+export function resolve(root: string | undefined): Programs {
     if (!root)
         throw new Error('Set "opendreamDebug.path" to an OpenDream build or release folder.');
+    const find = (file: string) => {
+        const full = path.resolve(root, file + exe);
+        return fs.existsSync(full) ? full : null;
+    };
     for (const l of LAYOUTS) {
-        const server = path.resolve(root, l.server + exe);
-        if (!fs.existsSync(server))
+        const server = find(l.server);
+        if (!server)
             continue;
-        const client = path.resolve(root, l.client + exe);
-        const compiler = path.resolve(root, l.compiler + exe);
         const source = l.source && fs.existsSync(path.join(root, l.source)) ? path.resolve(root) : null;
-        return { server, client: fs.existsSync(client) ? client : null, compiler: fs.existsSync(compiler) ? compiler : null, source };
+        return { server, client: find(l.client), compiler: find(l.compiler), source };
     }
     throw new Error(`No OpenDreamServer${exe} under ${root} (looked in bin/Content.Server, server/ and the folder itself).`);
 }
 
-/** The .dme to use: given (relative to folder or absolute), else the first in the folder */
-function findDme(folder, given) {
+/** The given .dme (absolute or relative to the folder), else the first one in the folder */
+export function findDme(folder: string, given?: string): string {
     if (given)
         return path.resolve(folder, given);
     const dmes = fs.readdirSync(folder).filter(f => f.toLowerCase().endsWith('.dme')).sort();
@@ -40,8 +48,6 @@ function findDme(folder, given) {
     return path.join(folder, dmes[0]);
 }
 
-function jsonOf(dme) {
+export function jsonOf(dme: string): string {
     return dme.replace(/\.dme$/i, '.json');
 }
-
-module.exports = { resolve, findDme, jsonOf };

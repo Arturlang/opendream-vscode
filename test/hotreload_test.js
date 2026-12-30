@@ -1,13 +1,13 @@
 'use strict';
-// Hot reload of lib/hotreload.js with lib/session.js, against stand-in server and compiler programs
+// Hot reload of src/hotreload.ts with src/session.ts, against stand-in server and compiler programs
 // (test/standin_*.js), and the real DMCompiler for compile errors. No VS Code, no game window.
 //
 //   node test/hotreload_test.js --od <OpenDream build> [--scratch <dir>] [--only 2,5]   (or OPENDREAM_PATH)
 const fs = require('fs');
 const path = require('path');
-const paths = require('../lib/paths');
-const { forSession } = require('../lib/hotreload');
-const { alive } = require('../lib/proc');
+const paths = require('../out/paths');
+const { forSession } = require('../out/hotreload');
+const { alive } = require('../out/proc');
 const t = require('./common');
 
 const odRoot = t.odRoot();
@@ -66,10 +66,10 @@ async function startWorld(dir, opts = {}) {
         compiler: compilerExe, compilerPrefix: opts.realCompiler ? undefined : COMPILER,
         compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], dme: path.join(dir, 'game.dme'), json,
         debounceMs: 100,
+        onState: s => states.push(s),
+        onDiagnostics: d => diags.push(d),
+        onResult: r => results.push(r),
     });
-    hr.onState = s => states.push(s);
-    hr.onDiagnostics = d => diags.push(d);
-    hr.onResult = r => results.push(r);
     await v.request('initialize', { adapterID: 'opendream-od', linesStartAt1: true, pathFormat: 'path' }, 30000);
     if (!opts.noDebug)
         await v.event('initialized', 30000);
@@ -230,7 +230,7 @@ async function main() {
             === 'initialize,launch,setExceptionBreakpoints,configurationDone', standinLog(dir).map(l => l.command).join(','));
         w.hr.saved(edit(dir, '"v1"', '"v2"'));
         await t.until(() => w.results.length === 1, 20000);
-        check('noDebug: reload applied', w.results[0] && w.results[0].applied);
+        check('noDebug: reload applied', w.results[0] && w.results[0].kind === 'applied');
         const odd = w.v.events.filter(e => !['output', 'initialized'].includes(e.event)).map(e => e.event);
         check('noDebug: VS Code gets no debugger events', odd.length === 0, odd.join(','));
         const ok = await stopWorld(w);
@@ -307,7 +307,7 @@ async function main() {
         const w = await startWorld(dir);
         w.hr.saved(edit(dir, '"v1"', '"v2"'));
         await t.until(() => w.results.length === 1, 20000);
-        check('no hot reload in the server: state off, result says unsupported', w.hr.state === 'off' && w.results[0].unsupported);
+        check('no hot reload in the server: state off, result says unsupported', w.hr.state === 'off' && w.results[0].kind === 'unsupported');
         check('no hot reload: not taken as a failure', !w.states.includes('failed'), w.states.join(','));
         check('no hot reload: later saves send nothing', !w.hr.saved(path.join(dir, 'game.dm')));
         w.hr.setEnabled(true);

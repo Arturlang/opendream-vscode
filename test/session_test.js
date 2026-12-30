@@ -1,5 +1,5 @@
 'use strict';
-// Drives lib/session.js as VS Code would, against real OpenDream binaries, and checks that every process it
+// Drives src/session.ts as VS Code would, against real OpenDream binaries, and checks that every process it
 // started is gone after each way a session can end. No VS Code needed.
 //
 //   node test/session_test.js --od <OpenDream build or release folder> [--scratch <dir>] [--no-client]
@@ -9,7 +9,7 @@
 // Clients get their own config file (ROBUST_CONFIG_FILE) and open in the background (ROBUST_WINDOW_BACKGROUND).
 const cp = require('child_process');
 const path = require('path');
-const paths = require('../lib/paths');
+const paths = require('../out/paths');
 const t = require('./common');
 
 const odRoot = t.odRoot();
@@ -22,7 +22,7 @@ function makeCfg(bins, json, noDebug, port) {
     return {
         serverExe: bins.server, clientExe: bins.client, json, cwd: scratch, serverPort: port,
         clients: withClient ? 1 : 0, serverCvars: [], clientCvars: [], breakOnRuntime: false,
-        noDebug, stopOnEntry: false, endWhenClientsClose: true,
+        noDebug, stopOnEntry: false, endWhenClientsClose: true, hotReload: false,
     };
 }
 
@@ -98,7 +98,7 @@ async function main() {
         await configure(v, []);
         await t.until(() => v.session.clients.length === 1, 60000);
         const pids = v.session.pids();
-        cp.spawnSync('taskkill', ['/PID', String(v.session.clients[0].pid), '/F'], { windowsHide: true });
+        cp.spawnSync('taskkill', ['/PID', String(v.session.clients[0].proc.pid), '/F'], { windowsHide: true });
         await v.event('terminated', 10000);
         check('closing the client ends the session', await t.allGone(pids));
     }
@@ -164,7 +164,7 @@ async function hostChild() {
     await t.sleep(1500);  // the guard reads its file at the end; let it write
     // This host has no console, as VS Code's extension host: a client console window would show as a conhost
     // child (the server's conhost has no window: it is started hidden)
-    const names = v.session.clients.flatMap(c => t.childNames(c.pid));
+    const names = v.session.clients.flatMap(c => t.childNames(c.proc.pid));
     console.log('CHILDREN ' + JSON.stringify(names));
     console.log('PIDS ' + JSON.stringify(v.session.pids()));
     setInterval(() => {}, 1000);

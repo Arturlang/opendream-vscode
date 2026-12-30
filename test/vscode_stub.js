@@ -1,5 +1,5 @@
 'use strict';
-// A stub 'vscode' module for loading extension.js in plain node. It records what the extension shows and
+// A stub 'vscode' module for loading out/extension.js in plain node. It records what the extension shows and
 // sets; messages answer with the first queued pick (stub.answers) or nothing.
 const Module = require('module');
 
@@ -19,9 +19,9 @@ function makeStub(gameDir, conf) {
         dispose() { this.listeners = []; }
     }
     const message = kind => (text, ...actions) => {
-        rec.messages.push({ kind, text, actions });
+        rec.messages.push({ kind, text, actions: actions.map(a => a.title) });
         const pick = rec.answers.shift();
-        return Promise.resolve(pick && actions.includes(pick) ? pick : undefined);
+        return Promise.resolve(actions.find(a => a.title === pick));
     };
     const vscode = {
         workspace: {
@@ -47,7 +47,7 @@ function makeStub(gameDir, conf) {
             showQuickPick: (items, opts) => Promise.resolve(Promise.resolve(items).then(list => {
                 rec.messages.push({ kind: 'pick', items: list.map(i => i.label) });
                 const want = rec.answers.shift();
-                const found = list.find(i => i.id === want || i.label === want);
+                const found = list.find(i => i.action === want || i.label === want);
                 if (opts && opts.canPickMany)
                     return found ? [found] : [];
                 return found;

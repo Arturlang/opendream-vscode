@@ -36,7 +36,7 @@ const status = () => (statusItem() || {}).text || '';
 const diagsOf = file => rec.diagnostics.get(file) || [];
 
 async function main() {
-    const ext = require('../extension.js');
+    const ext = require('../out/extension.js');
     ext.activate({ subscriptions: [], globalStorageUri: { fsPath: path.join(require('os').tmpdir(), 'od-vscode-test-storage') } });
     const config = rec.provider.resolveDebugConfiguration(undefined, {});
     Object.assign(config, {
@@ -116,7 +116,7 @@ async function main() {
     save(gameDm);
     await t.sleep(600);
     check('Toggle Hot Reload: a save does nothing', log().filter(l => l.command === 'hotreload').length === reloads);
-    rec.answers.push('Restart');
+    rec.answers.push('restart');
     await rec.commands['opendreamDebug.showWorldActions']();
     const pick = rec.messages.find(x => x.kind === 'pick');
     check('world actions menu', pick && ['Reboot World', 'Restart', 'Reconnect Clients', 'Turn Hot Reload On', 'Stop'].every(s => pick.items.some(i => i.startsWith(s))),

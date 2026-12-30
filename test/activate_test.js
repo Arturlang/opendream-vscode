@@ -17,7 +17,7 @@ const conf = {
 const { rec } = makeStub(gameDir, conf);
 const { check, finish } = t.makeChecker();
 
-const ext = require('../extension.js');
+const ext = require('../out/extension.js');
 ext.activate({ subscriptions: [], globalStorageUri: { fsPath: path.join(require('os').tmpdir(), 'od-vscode-test-storage') } });
 const wanted = pkg.contributes.commands.map(c => c.command).sort();
 const got = Object.keys(rec.commands).sort();

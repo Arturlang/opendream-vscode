@@ -1,5 +1,5 @@
 'use strict';
-// Release download (lib/release.js and the extension's use of it) against a stand-in GitHub on 127.0.0.1
+// Release download (src/release.ts and the extension's use of it) against a stand-in GitHub on 127.0.0.1
 // (test/standin_github.js) with small made-up archives. No network, no VS Code.
 //   node test/release_test.js [--scratch <dir>]
 const fs = require('fs');
@@ -7,8 +7,8 @@ const path = require('path');
 const t = require('./common');
 const { makeZip } = require('./zipwriter');
 const gh = require('./standin_github');
-const rel = require('../lib/release');
-const paths = require('../lib/paths');
+const rel = require('../out/release');
+const paths = require('../out/paths');
 
 const root = t.scratchDir('release');
 const { check, finish } = t.makeChecker();
@@ -48,7 +48,7 @@ async function main() {
     const progress = [];
     const a = await r.ensure('good-2026-12-18-9', (text, f) => progress.push(f));
     const bins = paths.resolve(a.folder);
-    check('download a tag: server, compiler, client in the release layout', a.downloaded && a.commit === 'bbb222'
+    check('download a tag: server, compiler, client in the release layout', a.isNew && a.commit === 'bbb222'
         && bins.server === path.join(a.folder, 'server', 'OpenDreamServer.exe') && bins.compiler === path.join(a.folder, 'server', 'DMCompiler.exe')
         && bins.client === path.join(a.folder, 'client', 'OpenDreamClient.exe'), JSON.stringify(bins));
     check('download: progress reported up to all of it', progress.some(f => f === 1));
@@ -61,7 +61,7 @@ async function main() {
     // Present: no request at all (a pinned tag works offline)
     const n = g.requests.length;
     const again = await r.ensure('good-2026-12-18-9');
-    check('already downloaded: no request', !again.downloaded && g.requests.length === n);
+    check('already downloaded: no request', !again.isNew && g.requests.length === n);
 
     // latest: the newest tag (numeric order), asked once per session
     const l = await r.ensure('latest');
@@ -77,10 +77,10 @@ async function main() {
     const logs = [];
     const r2 = new rel.Releases({ storage, repo: REPO, platform: 'win32', log: s => logs.push(s) });
     const off = await r2.ensure('latest');
-    check('offline: latest is the newest downloaded', off.tag === 'good-2026-12-18-10' && !off.downloaded && logs.some(s => /not reached/.test(s)), logs.join(' | '));
+    check('offline: latest is the newest downloaded', off.tag === 'good-2026-12-18-10' && !off.isNew && logs.some(s => /not reached/.test(s)), logs.join(' | '));
     let offErr = null;
     await r2.ensure('good-slow').catch(e => { offErr = e; });
-    check('offline: a tag not downloaded fails and says why', offErr && /ECONNREFUSED|ECONNRESET|connect|answer/i.test(offErr.message), offErr && offErr.message);
+    check('offline: a tag not downloaded fails and says why', offErr && /ECONNREFUSED|ECONNRESET|hang up|connect|answer/i.test(offErr.message), offErr && offErr.message);
     check('offline: nothing left after the failure', leftovers(storage).length === 0);
 
     const g2 = await gh.start(RELEASES, { repo: REPO });
@@ -97,7 +97,7 @@ async function main() {
             setTimeout(() => token.cancel(), 50);
         }
     }, token).catch(e => { cancelErr = e; });
-    check('cancel mid-download: cancelled, no folder, nothing temporary', cancelErr && cancelErr.cancelled && !r.local('good-slow')
+    check('cancel mid-download: cancelled, no folder, nothing temporary', cancelErr instanceof rel.Cancelled && !r.local('good-slow')
         && await t.until(() => leftovers(storage).length === 0, 3000), `${cancelErr && cancelErr.message} ${leftovers(storage)}`);
     g2.slow = false;
 
@@ -152,7 +152,7 @@ async function main() {
         };
         const { rec } = makeStub(game, conf);
         rel.Releases.resetSession();
-        const ext = require('../extension.js');
+        const ext = require('../out/extension.js');
         const extStorage = path.join(root, 'ext-storage');
         ext.activate({ subscriptions: [], globalStorageUri: { fsPath: extStorage } });
         const cfg = rec.provider.resolveDebugConfiguration(undefined, { compile: false });

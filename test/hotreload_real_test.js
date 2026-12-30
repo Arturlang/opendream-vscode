@@ -6,8 +6,8 @@
 //   node test/hotreload_real_test.js --od <OpenDream build> [--scratch <dir>]   (or OPENDREAM_PATH)
 const fs = require('fs');
 const path = require('path');
-const paths = require('../lib/paths');
-const { forSession } = require('../lib/hotreload');
+const paths = require('../out/paths');
+const { forSession } = require('../out/hotreload');
 const t = require('./common');
 
 const odRoot = t.odRoot();
@@ -30,8 +30,8 @@ async function startWorld(bins, dir, noDebug, extra = {}) {
     w.hr = forSession(v.session, {
         compiler: bins.compiler, compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'],
         dme: path.join(dir, 'game.dme'), json, debounceMs: 50,
+        onResult: r => w.results.push(r),
     });
-    w.hr.onResult = r => w.results.push(r);
     v.session.on('ready', b => w.boots.push(b.boot));
     await v.request('initialize', { adapterID: 'opendream-od', linesStartAt1: true, pathFormat: 'path' }, 120000);
     if (!noDebug)
@@ -93,7 +93,7 @@ async function main() {
         check('world runs the first code', v1 && v1[1] === 'v1', JSON.stringify(v1));
 
         const r = await reload(w, edit(dir, '"v1"', '"v2"'));
-        check('reload applied', r && r.applied, JSON.stringify(r));
+        check('reload applied', r && r.kind === 'applied', JSON.stringify(r));
         check('reload counts a changed proc', r && r.counts && r.counts.procs >= 1, JSON.stringify(r && r.counts));
         const v2 = await ask(w, 'value');
         check('a save changes what the running world does', v2 && v2[1] === 'v2', JSON.stringify(v2));
@@ -102,7 +102,7 @@ async function main() {
 
         // Lines added above a breakpoint: VS Code moves it and sends it again; it hits on the new line
         const r2 = await reload(w, edit(dir, '/proc/dbg_outer(n)', '/proc/added_above()\n\treturn 1\n\n/proc/dbg_outer(n)'));
-        check('reload with procs added above', r2 && r2.applied, JSON.stringify(r2));
+        check('reload with procs added above', r2 && r2.kind === 'applied', JSON.stringify(r2));
         const bp = await setBp(w, 'BP:outer_call');
         t.cmd(dir, 'outer');
         const stop = await w.v.event('stopped', 30000);
@@ -114,13 +114,13 @@ async function main() {
         const before = w.results.length;
         const f = edit(dir, 'return "v2" // HR:value', 'return "v2" +* // HR:value');
         const r3 = await reload(w, f);
-        check('compile error: not sent, state failed', r3 && r3.compileFailed && w.hr.state === 'failed', `${w.results.length - before} ${w.hr.state}`);
+        check('compile error: not sent, state failed', r3 && r3.kind === 'compileFailed' && w.hr.state === 'failed', `${w.results.length - before} ${w.hr.state}`);
         edit(dir, 'return "v2" +* // HR:value', 'return "v2" // HR:value');
 
         // A world setting: refused with "reboot"; the reboot brings it in and the session goes on
         const r4 = await reload(w, edit(dir, 'maxx = 5', 'maxx = 7'));
         const p = r4 && r4.problems && r4.problems[0];
-        check('refused edit: not applied, needs reboot, state Reboot needed', r4 && !r4.applied && p && p.needs === 'reboot' && w.hr.state === 'reboot',
+        check('refused edit: not applied, needs reboot, state Reboot needed', r4 && r4.kind === 'refused' && p && p.needs === 'reboot' && w.hr.state === 'reboot',
             JSON.stringify(r4));
         const maxxLine = t.markLine(dir, 'maxx = 7');
         check('refused var change: file and line of the declaration (--var-locations)',
@@ -137,7 +137,7 @@ async function main() {
         check('after the reboot: state back to Hot reload', w.hr.state === 'idle', w.hr.state);
         const r5 = await reload(w, edit(dir, '"v2"', '"v3"'));
         const v4 = await ask(w, 'value');
-        check('reload after a reboot', r5 && r5.applied && v4 && v4[1] === 'v3', JSON.stringify([r5 && r5.applied, v4]));
+        check('reload after a reboot', r5 && r5.kind === 'applied' && v4 && v4[1] === 'v3', JSON.stringify([r5 && r5.kind === 'applied', v4]));
         const rc = await w.v.session.serverRequest('reconnectclients', {});
         check('reconnect clients answered', rc.success && rc.body && rc.body.clients === 0, JSON.stringify(rc));
         check('stop ends every process', await stopWorld(w));
@@ -150,7 +150,7 @@ async function main() {
         const w = await startWorld(bins, dir, true);
         const r = await reload(w, edit(dir, '"v1"', '"v2"'));
         const v2 = await ask(w, 'value');
-        check('Ctrl+F5: a save changes the running world', r && r.applied && v2 && v2[1] === 'v2', JSON.stringify([r, v2]));
+        check('Ctrl+F5: a save changes the running world', r && r.kind === 'applied' && v2 && v2[1] === 'v2', JSON.stringify([r, v2]));
         check('Ctrl+F5: stop ends every process', await stopWorld(w));
     }
 
@@ -187,7 +187,7 @@ async function main() {
             w.hr.saved(path.join(dir, name === 'icon' ? 'r.dmi' : 's.wav'));
             await t.until(() => w.results.length > n, 60000);
             const r = w.results[n];
-            check(`${name} saved alone: applied, read again by the server`, r && r.applied && r.counts.resources === 1, JSON.stringify(r && r.counts));
+            check(`${name} saved alone: applied, read again by the server`, r && r.kind === 'applied' && r.counts.resources === 1, JSON.stringify(r && r.counts));
             const fetched = await t.until(() => updates() > seen, 10000);
             check(`${name} saved alone: the client fetches it again`, fetched);
         }

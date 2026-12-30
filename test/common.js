@@ -5,8 +5,8 @@ const cp = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { OdSession } = require('../lib/session');
-const { alive } = require('../lib/proc');
+const { OdSession } = require('../out/session');
+const { alive } = require('../out/proc');
 
 function option(name) {
     const i = process.argv.indexOf(name);

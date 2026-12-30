@@ -6,9 +6,9 @@
 const fs = require('fs');
 const path = require('path');
 const t = require('./common');
-const rel = require('../lib/release');
-const paths = require('../lib/paths');
-const { forSession } = require('../lib/hotreload');
+const rel = require('../out/release');
+const paths = require('../out/paths');
+const { forSession } = require('../out/hotreload');
 
 const storage = t.option('--storage');
 const tag = t.option('--tag') || 'good-2026-12-18-3';
@@ -30,7 +30,7 @@ async function main() {
             console.log(text);
         }
     });
-    check(had ? 'already downloaded: no request' : 'real download from GitHub: unpacked', got.folder && got.downloaded === !had,
+    check(had ? 'already downloaded: no request' : 'real download from GitHub: unpacked', got.folder && got.isNew === !had,
         `${got.tag} ${got.commit} in ${Math.round((Date.now() - t0) / 1000)} s`);
     const bins = paths.resolve(got.folder);
     check('unpacked release in the layout the extension runs', bins.server && bins.compiler && bins.client, JSON.stringify(bins));
@@ -43,8 +43,7 @@ async function main() {
     };
     const v = new t.FakeVsc(cfg);
     const results = [];
-    const hr = forSession(v.session, { compiler: bins.compiler, compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], dme: path.join(scratch, 'game.dme'), json, debounceMs: 50 });
-    hr.onResult = x => results.push(x);
+    const hr = forSession(v.session, { compiler: bins.compiler, compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], dme: path.join(scratch, 'game.dme'), json, debounceMs: 50, onResult: x => results.push(x) });
     const caps = await v.request('initialize', { adapterID: 'opendream-od', linesStartAt1: true, pathFormat: 'path' }, 120000);
     await v.event('initialized', 30000);
     await v.request('launch', { type: 'opendream-od', request: 'launch' }, 120000);
@@ -65,13 +64,8 @@ async function main() {
     hr.saved(f);
     await t.until(() => results.length === 1, 60000);
     const r0 = results[0] || {};
-    let how = 'applied';
-    if (r0.unsupported)
-        how = 'unsupported';
-    else if (r0.compileFailed)
-        how = 'compile failed';
     check('a save on a release with no hot reload: "no hot reload" once, session goes on',
-        (r0.unsupported || r0.applied) && !v.session.ended, `${how}; ${v.events.filter(e => e.event === 'output').map(e => e.body.output.trim()).filter(s => /hot reload/i.test(s)).join(' | ')}`);
+        ['unsupported', 'applied'].includes(r0.kind) && !v.session.ended, `${r0.kind}; ${v.events.filter(e => e.event === 'output').map(e => e.body.output.trim()).filter(s => /hot reload/i.test(s)).join(' | ')}`);
 
     const pids = [...v.session.pids(), ...t.childPids(v.session.server.pid)];
     await v.request('disconnect', { terminateDebuggee: true });
