@@ -6,7 +6,7 @@ import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { DapEvent, DapMessage, DapRequest, DapResponse, OutputCategory, Reply } from './dap';
-import { Child, Guard, killTree, start } from './proc';
+import { Child, Guard, killTree, start, StartOptions } from './proc';
 
 const READY = '$opendream/ready';
 const REBOOTING = '$opendream/rebooting';
@@ -418,11 +418,24 @@ export class OdSession extends EventEmitter {
         this.output('The world rebooted: the debugger is connected to the new world.');
     }
 
+    /** Start a program. If that fails, at once or later, the session ends. */
+    private tryStart(what: string, exe: string, args: string[], opts: StartOptions, onLine: (line: string) => void): Child | null {
+        const failed = (e: Error) => this.fail(`Couldn't start the ${what}: ${e.message}`);
+        try {
+            const child = start(exe, args, opts, onLine);
+            child.on('error', failed);
+            return child;
+        } catch (e) {
+            failed(e as Error);
+            return null;
+        }
+    }
+
     private spawnServer(debugPort: number): void {
         const exe = this.cfg.serverExe;
         const args = this.serverArgs(debugPort);
         this.log(`> ${exe} ${args.join(' ')}`);
-        const server = start(exe, args, { cwd: this.cfg.cwd, hidden: true, prefix: this.cfg.serverPrefix }, line => {
+        const server = this.tryStart('server', exe, args, { cwd: this.cfg.cwd, hidden: true, prefix: this.cfg.serverPrefix }, line => {
             this.log(`[server] ${line}`);
             if (!/Server Version .* -> Ready/.test(line))
                 return;
@@ -431,9 +444,10 @@ export class OdSession extends EventEmitter {
             else  // older releases have no ready event, so the clients start a little later anyway
                 this.timers.push(setTimeout(() => this.startClients(), 8000));
         });
+        if (!server)
+            return;
         this.server = server;
         this.guard.add(server.pid);
-        server.on('error', e => this.fail(`Cannot start the server: ${e.message}`));
         server.on('exit', (code, signal) => {
             this.guard.remove(server.pid);
             this.log(`[server] exited with ${signal || `code ${code}`}`);
@@ -462,7 +476,9 @@ export class OdSession extends EventEmitter {
             args.push('--cvar', c);
         args.push(...(this.cfg.clientArgs || []));
         this.log(`> ${exe} ${args.join(' ')}`);
-        const proc = start(exe, args, { cwd: path.dirname(exe) }, line => this.log(`[client${number}] ${line}`));
+        const proc = this.tryStart('client', exe, args, { cwd: path.dirname(exe) }, line => this.log(`[client${number}] ${line}`));
+        if (!proc)
+            return;
         const client: GameClient = { proc, exited: false };
         this.clients.push(client);
         this.guard.add(proc.pid);
@@ -471,10 +487,6 @@ export class OdSession extends EventEmitter {
             if (this.cfg.endWhenClientsClose && !this.ended && this.clients.every(c => c.exited))
                 this.stopFromHere('the game window was closed');
         };
-        proc.on('error', e => {
-            this.output(`Cannot start the client: ${e.message}`, 'important');
-            gone();
-        });
         proc.on('exit', code => {
             this.guard.remove(proc.pid);
             this.log(`[client${number}] exited with code ${code}`);

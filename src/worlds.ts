@@ -1,6 +1,6 @@
 // The running worlds of this window: hot reload, its status bar item, Problems markers and the world actions
 import * as vscode from 'vscode';
-import { OdDebugConfig, setting } from './config';
+import { OdDebugConfig, setting, testPrograms } from './config';
 import { CompileDiagnostic, forSession, HotReload, HotReloadState, ReloadProblem, ReloadResult, RESOURCE, STATES } from './hotreload';
 import { Programs } from './paths';
 import { releaseName } from './release';
@@ -90,8 +90,8 @@ export class Worlds implements vscode.Disposable {
             return;
         }
         w.hr = forSession(w.od, {
-            compiler: w.config.__compilerExe || w.programs.compiler,
-            compilerPrefix: w.config.__compilerPrefix,
+            compiler: testPrograms.compiler?.exe || w.programs.compiler,
+            compilerPrefix: testPrograms.compiler?.prefix,
             compilerArgs: setting('compilerArgs'),
             dme: w.dme,
             json: w.od.cfg.json,

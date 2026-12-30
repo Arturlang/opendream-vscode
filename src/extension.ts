@@ -2,7 +2,8 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
-    dmeOf, ensureRelease, folderOf, initReleases, OdDebugConfig, programsOf, releases, setting, showError, showReleaseError, storageOf, TYPE, versionOf,
+    dmeOf, ensureRelease, folderOf, initReleases, OdDebugConfig, programsOf, releases, setting, showError, showReleaseError,
+    storageOf, testPrograms, TYPE, versionOf,
 } from './config';
 import { DapMessage } from './dap';
 import { jsonOf } from './paths';
@@ -24,6 +25,9 @@ class ConfigProvider implements vscode.DebugConfigurationProvider {
         // F5 with no launch.json
         if (!config.type && !config.request)
             Object.assign(config, LAUNCH);
+        // Only ever set below, not by a launch.json
+        delete config.__odRoot;
+        delete config.__odRelease;
         try {
             config.__folder = folder?.uri.fsPath || folderOf();
         } catch (e) {
@@ -68,8 +72,8 @@ class AdapterFactory implements vscode.DebugAdapterDescriptorFactory {
         const dme = dmeOf(config);
         const messages = new vscode.EventEmitter<vscode.DebugProtocolMessage>();
         const od = new OdSession({
-            serverExe: config.__serverExe || programs.server,
-            serverPrefix: config.__serverPrefix,
+            serverExe: testPrograms.server?.exe || programs.server,
+            serverPrefix: testPrograms.server?.prefix,
             clientExe: programs.client,
             json: jsonOf(dme),
             cwd: path.dirname(dme),

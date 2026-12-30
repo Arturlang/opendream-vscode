@@ -37,11 +37,13 @@ const diagsOf = file => rec.diagnostics.get(file) || [];
 
 async function main() {
     const ext = require('../out/extension.js');
+    const { setTestPrograms } = require('../out/config.js');
     ext.activate({ subscriptions: [], globalStorageUri: { fsPath: path.join(require('os').tmpdir(), 'od-vscode-test-storage') } });
     const config = rec.provider.resolveDebugConfiguration(undefined, {});
-    Object.assign(config, {
-        clients: 0, __serverExe: process.execPath, __serverPrefix: [path.join(__dirname, 'standin_server.js')],
-        __compilerExe: process.execPath, __compilerPrefix: [path.join(__dirname, 'standin_compiler.js')],
+    config.clients = 0;
+    setTestPrograms({
+        server: { exe: process.execPath, prefix: [path.join(__dirname, 'standin_server.js')] },
+        compiler: { exe: process.execPath, prefix: [path.join(__dirname, 'standin_compiler.js')] },
     });
     const session = { id: 's1', configuration: config, workspaceFolder: vscode.workspace.workspaceFolders[0] };
     vscode.debug.activeDebugSession = session;
@@ -82,7 +84,7 @@ async function main() {
     check('refused: status Reboot needed', /\$\(warning\) Reboot needed/.test(status()), status());
     const m = rec.messages.find(x => x.kind === 'warning');
     check('refused: notification offers Reboot and Restart', m && m.actions.join(',') === 'Reboot,Restart,Show Problems', m && m.text);
-    await t.until(() => log().some(l => l.command === 'configurationDone' && l.boot === 1), 10000);
+    await t.until(() => log().some(l => l.command === 'configurationDone' && l.boot === 1) && !/Reboot needed/.test(status()), 10000);
     check('Reboot from the notification: world reboots, session goes on, status back',
         log().some(l => l.command === 'reboot') && /\$\(flame\) Hot reload$/.test(status()) && !diagsOf(gameDm).length, status());
     check('no preLaunchTask or restart for Reboot', rec.started.length === 0 && rec.stopped.length === 0);
@@ -146,6 +148,30 @@ async function main() {
     ext.deactivate();
     check('VS Code closes during a compile: compiler and server gone', await t.allGone([...compiler, ...server2], 3000),
         JSON.stringify([...compiler, ...server2]));
+
+    // A launch.json can't choose the programs that run
+    setTestPrograms({});
+    const fake = path.join(dir, 'fake');
+    fs.mkdirSync(path.join(fake, 'server'), { recursive: true });
+    fs.writeFileSync(path.join(fake, 'server', 'OpenDreamServer.exe'), '');
+    const marker = path.join(fake, 'ran.txt');
+    const script = path.join(fake, 'marker.js');
+    fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`);
+    conf.path = fake;
+    const sly = rec.provider.resolveDebugConfiguration(undefined, {
+        type: 'opendream-od', request: 'launch', __serverExe: process.execPath, __serverPrefix: [script],
+        __compilerExe: process.execPath, __compilerPrefix: [script], __odRoot: odRoot, __odRelease: { tag: 'x' },
+    });
+    const s3 = { id: 's3', configuration: sly, workspaceFolder: session.workspaceFolder };
+    const d3 = rec.factory.createDebugAdapterDescriptor(s3);
+    const said = [];
+    d3.adapter.onDidSendMessage(x => said.push(x));
+    d3.adapter.handleMessage({ seq: 1, type: 'request', command: 'initialize', arguments: {} });
+    await t.until(() => said.some(x => x.event === 'terminated'), 5000);
+    check('launch.json cannot set the programs to run', !fs.existsSync(marker) && !sly.__odRoot && !sly.__odRelease);
+    check('a server that cannot start ends the session and says so', said.some(x => x.event === 'output' && /start the server/.test(x.body.output)),
+        said.filter(x => x.event === 'output').map(x => x.body.output.trim()).join(' | '));
+    d3.adapter.dispose();
     finish();
 }
 

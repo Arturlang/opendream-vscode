@@ -38,14 +38,22 @@ export interface OdDebugConfig extends vscode.DebugConfiguration {
     __folder?: string;
     __odRoot?: string;
     __odRelease?: { tag: string; commit?: string };
-    __serverExe?: string;
-    __serverPrefix?: string[];
-    __compilerExe?: string;
-    __compilerPrefix?: string[];
 }
 
 /** The settings a task or command needs; a launch configuration can replace some of them */
 export type Overrides = Partial<OdDebugConfig>;
+
+interface TestProgram {
+    exe: string;
+    prefix: string[];
+}
+
+/** Stand-ins for the server and the compiler, set by the tests only */
+export let testPrograms: { server?: TestProgram; compiler?: TestProgram } = {};
+
+export function setTestPrograms(programs: typeof testPrograms): void {
+    testPrograms = programs;
+}
 
 let releaseStore: Releases;
 
