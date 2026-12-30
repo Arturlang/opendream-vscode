@@ -1,21 +1,19 @@
 {
-    // Optional: copy to <game folder>/.vscode/tasks.json for Ctrl+Shift+B (compile only) and an engine build task.
-    // F5 does not need this file: it compiles by itself.
+    // Copy to .vscode/tasks.json in your game folder to compile with Ctrl+Shift+B. F5 works without it.
     "version": "2.0.0",
     "tasks": [
         {
             "type": "opendream-od",
             "action": "compile",
-            "label": "OpenDream: compile",
+            "label": "Compile (OpenDream)",
             "problemMatcher": "$opendream-dmcompiler",
             "group": { "kind": "build", "isDefault": true }
         },
         {
-            // Only when the OpenDream source changed and opendreamDebug.path is a source checkout.
-            // Runs dotnet build with MSBUILDDISABLENODEREUSE=1 and -p:UseSharedCompilation=false.
+            // Only works if opendreamDebug.path is an OpenDream checkout
             "type": "opendream-od",
             "action": "build-engine",
-            "label": "OpenDream: build engine",
+            "label": "Build OpenDream",
             "problemMatcher": "$msCompile"
         }
     ]

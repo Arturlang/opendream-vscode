@@ -1,8 +1,8 @@
 {
   "name": "opendream-od-debug",
   "displayName": "OpenDream Launch and Debug",
-  "description": "F5 for DM games on OpenDream: compile with DMCompiler, start the server and clients, debug DM code. Works beside the DreamMaker Language Client.",
-  "version": "0.3.0",
+  "description": "Compile, run and debug DM games on OpenDream, with hot reload. Works alongside the DreamMaker Language Client.",
+  "version": "0.4.0",
   "publisher": "opendream-local",
   "license": "MIT",
   "engines": {
@@ -34,7 +34,7 @@
         "opendreamDebug.path": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Folder with the OpenDream programs: a built OpenDream checkout (with `bin/Content.Server`, `bin/Content.Client`, `bin/DMCompiler`) or a release folder (with `server/` and `client/`)."
+          "markdownDescription": "Your OpenDream folder. It can be a checkout you've built, or a release with `server` and `client` folders."
         },
         "opendreamDebug.version": {
           "type": "string",
@@ -44,66 +44,66 @@
         "opendreamDebug.releaseRepository": {
           "type": "string",
           "default": "Arturlang/OpenDream",
-          "markdownDescription": "GitHub repository (`owner/name`) whose releases `opendreamDebug.version` names."
+          "markdownDescription": "GitHub repository to download releases from, as `owner/name`."
         },
         "opendreamDebug.dme": {
           "type": "string",
           "default": "",
-          "markdownDescription": "The .dme to compile and run, relative to the workspace folder. Empty: the first .dme in the folder."
+          "markdownDescription": "The `.dme` to compile and run, relative to the game folder. If it's empty, the first one in the folder is used."
         },
         "opendreamDebug.compilerArgs": {
           "type": "array",
           "items": { "type": "string" },
           "default": ["--suppress-unimplemented", "--define", "CBT"],
-          "description": "DMCompiler arguments before the .dme."
+          "description": "Arguments for DMCompiler."
         },
         "opendreamDebug.serverPort": {
           "type": "number",
           "default": 25566,
-          "description": "Game port of the server (UDP). Clients connect to 127.0.0.1 on it."
+          "description": "UDP port the server runs on. It only accepts connections from this computer."
         },
         "opendreamDebug.startClient": {
           "type": "boolean",
           "default": true,
-          "description": "Start game clients once the world is up."
+          "description": "Start a client once the world is up."
         },
         "opendreamDebug.clientCount": {
           "type": "number",
           "default": 1,
           "minimum": 0,
-          "description": "How many clients to start."
+          "description": "Number of clients to start."
         },
         "opendreamDebug.serverCvars": {
           "type": "array",
           "items": { "type": "string" },
           "default": [],
-          "markdownDescription": "Extra server cvars, each `name=value` (passed as `--cvar name=value`)."
+          "markdownDescription": "Extra cvars for the server, each as `name=value`."
         },
         "opendreamDebug.clientCvars": {
           "type": "array",
           "items": { "type": "string" },
           "default": [],
-          "markdownDescription": "Extra client cvars, each `name=value`."
+          "markdownDescription": "Extra cvars for the clients, each as `name=value`."
         },
         "opendreamDebug.breakOnRuntime": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Default of the **Runtime errors** check box in the Breakpoints view (VS Code keeps your later choice per workspace)."
+          "markdownDescription": "Stop on runtime errors by default. You can change it for a workspace with **Runtime errors** in the Breakpoints view."
         },
         "opendreamDebug.endWhenClientsClose": {
           "type": "boolean",
           "default": true,
-          "description": "End the session when every client window started by it is closed."
+          "description": "Stop the server when you close the last client."
         },
         "opendreamDebug.notifications": {
           "type": "object",
           "properties": {
-            "rebuild": { "type": "boolean", "default": true, "description": "Hot reload edits that need a reboot or rebuild, and failed reloads." },
-            "reconnect": { "type": "boolean", "default": true, "description": "Skin or client script changes: offer Reconnect Clients." }
+            "rebuild": { "type": "boolean", "default": true, "description": "Tell me when a change needs a reboot or a rebuild, or when a reload fails." },
+            "reconnect": { "type": "boolean", "default": true, "description": "Offer to reconnect the clients when the skin or client script changes." }
           },
           "additionalProperties": false,
           "default": { "rebuild": true, "reconnect": true },
-          "markdownDescription": "Hot reload notification kinds to show. The status bar, the Problems panel and the Debug Console show them always."
+          "markdownDescription": "Which hot reload notifications to show. The status bar and the Problems panel always show the result."
         }
       }
     },
@@ -113,23 +113,23 @@
     "debuggers": [
       {
         "type": "opendream-od",
-        "label": "OpenDream (OD)",
+        "label": "OpenDream",
         "languages": ["dm"],
         "configurationAttributes": {
           "launch": {
             "properties": {
               "dme": {
                 "type": "string",
-                "description": "The .dme to compile and run. Default: the opendreamDebug.dme setting, else the first .dme in the workspace folder."
+                "description": "The .dme to compile and run. Overrides the opendreamDebug.dme setting."
               },
               "compile": {
                 "type": "boolean",
                 "default": true,
-                "description": "Compile before the start. Errors and warnings go to the Problems panel."
+                "description": "Compile the game before starting it."
               },
               "openDreamPath": {
                 "type": "string",
-                "description": "Overrides the opendreamDebug.path setting."
+                "description": "Your OpenDream folder. Overrides the opendreamDebug.path setting."
               },
               "stopOnEntry": {
                 "type": "boolean",
@@ -138,26 +138,26 @@
               },
               "clients": {
                 "type": "number",
-                "description": "Overrides opendreamDebug.clientCount (0: server only)."
+                "description": "Number of clients to start. Use 0 to run only the server."
               },
               "serverCvars": {
                 "type": "array",
                 "items": { "type": "string" },
-                "description": "Added to opendreamDebug.serverCvars."
+                "description": "Extra cvars for the server, on top of the ones in opendreamDebug.serverCvars."
               },
               "clientCvars": {
                 "type": "array",
                 "items": { "type": "string" },
-                "description": "Added to opendreamDebug.clientCvars."
+                "description": "Extra cvars for the clients, on top of the ones in opendreamDebug.clientCvars."
               },
               "hotReload": {
                 "type": "boolean",
                 "default": true,
-                "description": "Reload supported changes into the running world on save, also under Run Without Debugging."
+                "description": "Reload the game when you save a file."
               },
               "version": {
                 "type": "string",
-                "description": "OpenDream release for this game: a tag or latest. Overrides opendreamDebug.version and openDreamPath."
+                "description": "OpenDream release to run this game on, like v0.12.0 or latest. Overrides openDreamPath and the opendreamDebug.version setting."
               }
             }
           }
@@ -166,25 +166,25 @@
           {
             "type": "opendream-od",
             "request": "launch",
-            "name": "OpenDream: compile and run"
+            "name": "Compile and run (OpenDream)"
           }
         ],
         "configurationSnippets": [
           {
-            "label": "OpenDream: compile and run",
-            "description": "Compile the .dme with DMCompiler, start the server with the debugger and a client",
+            "label": "OpenDream: Compile and run",
+            "description": "Compile the game, then start a server and a client with the debugger",
             "body": {
               "type": "opendream-od",
               "request": "launch",
-              "name": "OpenDream: compile and run"
+              "name": "Compile and run (OpenDream)"
             }
           },
           {
-            "label": "OpenDream: run without compiling",
+            "label": "OpenDream: Run without compiling",
             "body": {
               "type": "opendream-od",
               "request": "launch",
-              "name": "OpenDream: run (no compile)",
+              "name": "Run without compiling (OpenDream)",
               "compile": false
             }
           }
@@ -199,11 +199,11 @@
           "action": {
             "type": "string",
             "enum": ["compile", "build-engine"],
-            "description": "compile: DMCompiler on the .dme. build-engine: dotnet build of the OpenDream checkout."
+            "description": "Use compile for the game, or build-engine for the OpenDream checkout in opendreamDebug.path."
           },
           "dme": {
             "type": "string",
-            "description": "For compile: the .dme (default as the launch)."
+            "description": "The .dme to compile. If it's missing, the opendreamDebug.dme setting is used."
           }
         }
       }
@@ -233,47 +233,47 @@
       },
       {
         "command": "opendreamDebug.run",
-        "title": "Run Without Debugging",
+        "title": "Run without debugging",
         "category": "OpenDream"
       },
       {
         "command": "opendreamDebug.debug",
-        "title": "Compile and Debug",
+        "title": "Compile and debug",
         "category": "OpenDream"
       },
       {
         "command": "opendreamDebug.buildEngine",
-        "title": "Build OpenDream (engine source)",
+        "title": "Build OpenDream",
         "category": "OpenDream"
       },
       {
         "command": "opendreamDebug.rebootWorld",
-        "title": "Reboot World",
+        "title": "Reboot world",
         "category": "OpenDream"
       },
       {
         "command": "opendreamDebug.reconnectClients",
-        "title": "Reconnect Clients",
+        "title": "Reconnect clients",
         "category": "OpenDream"
       },
       {
         "command": "opendreamDebug.showWorldActions",
-        "title": "Show World Actions",
+        "title": "Show world actions",
         "category": "OpenDream"
       },
       {
         "command": "opendreamDebug.toggleHotReload",
-        "title": "Toggle Hot Reload",
+        "title": "Toggle hot reload",
         "category": "OpenDream"
       },
       {
         "command": "opendreamDebug.downloadRelease",
-        "title": "Download Release",
+        "title": "Download release",
         "category": "OpenDream"
       },
       {
         "command": "opendreamDebug.manageReleases",
-        "title": "Delete Downloaded Releases",
+        "title": "Delete downloaded releases",
         "category": "OpenDream"
       }
     ]

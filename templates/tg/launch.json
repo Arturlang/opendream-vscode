@@ -1,18 +1,17 @@
 {
-    // /tg/station layout: copy to <tgstation checkout>/.vscode/launch.json, beside the DreamMaker extension's
-    // own configurations if you have some (they use type "byond"; this one is "opendream-od").
+    // Copy to .vscode/launch.json in your tgstation folder. If you have one already, add these configurations to it.
     "version": "0.2.0",
     "configurations": [
         {
             "type": "opendream-od",
             "request": "launch",
-            "name": "OpenDream: tgstation",
+            "name": "Compile and run tgstation (OpenDream)",
             "dme": "tgstation.dme"
         },
         {
             "type": "opendream-od",
             "request": "launch",
-            "name": "OpenDream: tgstation (no compile)",
+            "name": "Run tgstation without compiling (OpenDream)",
             "dme": "tgstation.dme",
             "compile": false
         }

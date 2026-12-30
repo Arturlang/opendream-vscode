@@ -1,8 +1,7 @@
 {
-    // Merge into <game folder>/.vscode/settings.json (or your user settings).
-    // A built OpenDream checkout (bin/Content.Server, bin/Content.Client, bin/DMCompiler) or a release folder.
+    // Add these to .vscode/settings.json in your game folder, or to your user settings
     "opendreamDebug.path": "C:/path/to/OpenDream",
-    // Empty: the first .dme in the folder.
+    // The first .dme in the folder is used if this is empty
     "opendreamDebug.dme": "",
     "opendreamDebug.compilerArgs": ["--suppress-unimplemented", "--define", "CBT"],
     "opendreamDebug.serverPort": 25566,
