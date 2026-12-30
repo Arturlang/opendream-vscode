@@ -473,6 +473,8 @@ export class OdSession extends EventEmitter {
         proc.on('exit', code => {
             this.guard.remove(proc.pid);
             this.log(`[client${number}] exited with code ${code}`);
+            // Helpers of the client's web view can outlive it
+            killTree(proc.pid);
             gone();
         });
     }

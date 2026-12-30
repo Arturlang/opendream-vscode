@@ -26,19 +26,21 @@ export function alive(pid: number): boolean {
     }
 }
 
-/** Kill a process and its children. sync is for deactivate(), where nothing async finishes. */
+/** Kill a process from start() and its children. sync is for deactivate(), where nothing async finishes. */
 export function killTree(pid: number | undefined, sync = false): void {
-    if (!pid || !alive(pid))
+    if (!pid)
         return;
     if (isWin) {
+        if (!alive(pid))
+            return;
         const args = ['/PID', String(pid), '/T', '/F'];
         if (sync)
             cp.spawnSync('taskkill', args, { windowsHide: true, stdio: 'ignore' });
         else
             cp.spawn('taskkill', args, { windowsHide: true, stdio: 'ignore' });
     } else {
-        try { process.kill(-pid, 'SIGKILL'); } catch { /* not a group leader */ }
-        try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+        // The whole process group; children can outlive the process that leads it
+        try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
     }
 }
 
@@ -53,10 +55,7 @@ export class Guard {
     private started = false;
 
     private start(): void {
-        if (!isWin)
-            return;
-        // Detached, as libuv puts attached children in a job that dies with the host. VS Code's own executable
-        // runs as node here: a detached PowerShell has no console and ends at once.
+        // Detached so it outlives the host. VS Code's own executable runs as node here.
         const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
         this.proc = cp.spawn(process.execPath, [path.join(__dirname, 'guard.js'), String(process.pid), this.file],
             { detached: true, windowsHide: true, stdio: 'ignore', env });
@@ -97,8 +96,9 @@ export function start(exe: string, args: string[], opts: StartOptions, onLine: (
     const child = cp.spawn(exe, [...(opts.prefix || []), ...args], {
         cwd: opts.cwd,
         windowsHide: !!opts.hidden,
-        // A game window gets no console window beside it, and its own window shows as normal
-        detached: isWin && !opts.hidden,
+        // On Windows this keeps a console window from opening beside the game window. Elsewhere it gives the
+        // program its own process group for killTree().
+        detached: !isWin || !opts.hidden,
         stdio: ['ignore', 'pipe', 'pipe'],
     });
     for (const stream of [child.stdout, child.stderr]) {
