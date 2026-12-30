@@ -28,7 +28,6 @@ export type DapMessage = DapRequest | DapResponse | DapEvent;
 
 export type OutputCategory = 'console' | 'important';
 
-/** Answer to a request the extension sent itself */
 export interface Reply {
     success: boolean;
     message?: string;

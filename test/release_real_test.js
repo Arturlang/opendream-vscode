@@ -58,13 +58,13 @@ async function main() {
     check('F5 on the release: breakpoint hits', st.stackFrames[0].line === line, `${st.stackFrames[0].line} vs ${line}`);
     await v.request('continue', { threadId: stop.body.threadId });
 
-    // Its server has no hot reload: said once, the session goes on
+    // A save reloads the game, or says that this release can't
     const f = path.join(scratch, 'game.dm');
     fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('"v1"', '"v2"'));
     hr.saved(f);
     await t.until(() => results.length === 1, 60000);
     const r0 = results[0] || {};
-    check('a save on a release with no hot reload: "no hot reload" once, session goes on',
+    check('a save reloads the game or says there is no hot reload, and the session goes on',
         ['unsupported', 'applied'].includes(r0.kind) && !v.session.ended, `${r0.kind}; ${v.events.filter(e => e.event === 'output').map(e => e.body.output.trim()).filter(s => /hot reload/i.test(s)).join(' | ')}`);
 
     const pids = [...v.session.pids(), ...t.childPids(v.session.server.pid)];

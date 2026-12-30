@@ -1,5 +1,5 @@
-// OpenDream releases downloaded by tag from GitHub, one folder per tag under the extension's storage. No vscode
-// import here, so the tests can drive it from plain node against a stand-in server.
+// Downloads OpenDream releases from GitHub, each to its own folder. Don't import vscode here, the tests run this in
+// plain node.
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -31,7 +31,6 @@ export interface LocalRelease {
     /** Missing for releases that name their archives after the tag */
     commit?: string;
     folder: string;
-    /** When it was downloaded, as an ISO date */
     downloaded: string;
 }
 
@@ -113,7 +112,6 @@ export function allowed(url: string): boolean {
     return endpoint.hosts.some(h => (h instanceof RegExp ? h.test(u.hostname) : h === u.host));
 }
 
-/** GET that follows redirects, each to an allowed host only */
 function get(url: string, accept: string, token: CancelToken, hops = 0): Promise<http.IncomingMessage> {
     return new Promise((resolve, reject) => {
         if (!allowed(url)) {
@@ -173,7 +171,6 @@ export function compareTags(a: string, b: string): number {
     const compare = (x: string, y: string) => x.localeCompare(y, 'en', { numeric: true });
     if (!va || !vb)
         return Number(!!va) - Number(!!vb) || compare(a, b);
-    // A prerelease comes before its release
     return compare(va[1], vb[1]) || Number(!va[2]) - Number(!vb[2]) || compare(a, b);
 }
 
@@ -225,7 +222,6 @@ export class Releases {
         this.platform = opts.platform || process.platform;
     }
 
-    /** For tests: forget the latest release GitHub named */
     static resetSession(): void {
         latestThisSession.clear();
     }
@@ -234,7 +230,6 @@ export class Releases {
         return path.join(this.storage, tag);
     }
 
-    /** A release that's downloaded and complete */
     local(tag: string): LocalRelease | null {
         const dir = this.folder(tag);
         try {
@@ -245,7 +240,6 @@ export class Releases {
         }
     }
 
-    /** Every downloaded release, newest first */
     list(): LocalRelease[] {
         let names: string[] = [];
         try { names = fs.readdirSync(this.storage); } catch { /* none yet */ }
@@ -261,7 +255,6 @@ export class Releases {
         fs.rmSync(gone, { recursive: true, force: true });
     }
 
-    /** Why this computer can't use the releases, or null */
     unsupported(): string | null {
         if (ARCHIVES[this.platform])
             return null;
@@ -301,7 +294,7 @@ export class Releases {
         }
     }
 
-    /** The release of a version, downloaded when it isn't there yet; isNew says if it was */
+    /** Get a release, downloading it if needed */
     async ensure(version: string, progress: Progress = () => {}, token = new CancelToken()): Promise<LocalRelease & { isNew: boolean }> {
         const why = this.unsupported();
         if (why)
@@ -421,7 +414,6 @@ export class Releases {
         });
     }
 
-    /** Unpack into dir, unless an entry points outside of it */
     private async unpack(archive: string, dir: string, token: CancelToken): Promise<void> {
         const listing = (await this.tar(['-tf', archive], token)).split(/\r?\n/);
         const bad = badEntries(listing);

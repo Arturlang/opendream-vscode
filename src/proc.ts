@@ -1,4 +1,4 @@
-// Processes a session starts, and how they end: by PID with their child trees, never by name.
+// Starting and killing the processes of a session
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -9,9 +9,8 @@ export type Child = cp.ChildProcessByStdio<null, Readable, Readable>;
 
 export interface StartOptions {
     cwd: string;
-    /** Start with no window */
     hidden?: boolean;
-    /** Arguments before the program's own; the tests run stand-in programs as node <script> */
+    /** Goes before args. The tests use it to run node <script> as the program. */
     prefix?: string[];
 }
 

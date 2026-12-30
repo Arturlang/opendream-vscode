@@ -1,6 +1,5 @@
-// The debug adapter VS Code talks to, inline in the extension host. It owns the server and client processes of
-// one session and passes DAP messages through to OpenDream's own adapter in the server, which connects back to a
-// port we listen on. No vscode import here, so the tests can drive it from plain node.
+// The debug adapter VS Code talks to. It starts the server and clients of one session and passes messages on to the
+// debug adapter in the server. Don't import vscode here, the tests run this in plain node.
 import { EventEmitter } from 'events';
 import * as net from 'net';
 import * as os from 'os';
@@ -16,7 +15,6 @@ const STOP_GRACE = 3000;
 
 export interface SessionConfig {
     serverExe: string;
-    /** Arguments before the server's own */
     serverPrefix?: string[];
     clientExe: string | null;
     clientArgs?: string[];
@@ -33,7 +31,7 @@ export interface SessionConfig {
     hotReload: boolean;
 }
 
-/** Body of the server's ready event; boot goes up with each world.Reboot() */
+/** Sent by the server when the world is up. boot goes up with each world.Reboot(). */
 export interface ReadyBody {
     gamePort?: number;
     boot?: number;
@@ -51,7 +49,7 @@ interface GameClient {
     exited: boolean;
 }
 
-/** What VS Code sent the first server; the one after a world.Reboot() gets it again */
+/** What VS Code sent at the start, kept to send again after a world.Reboot() */
 interface Setup {
     initialize: DapRequest | null;
     launch: DapRequest | null;
@@ -63,7 +61,7 @@ interface Setup {
 
 export class OdSession extends EventEmitter {
     readonly guard = new Guard();
-    /** Run Without Debugging with hot reload: the session talks to the server's adapter itself */
+    /** True when hot reload needs the debugger connection but VS Code runs without debugging */
     readonly internal: boolean;
     ended = false;
 
@@ -76,12 +74,11 @@ export class OdSession extends EventEmitter {
     private connects = 0;
     private stopping = false;
     private exitCode = 0;
-    private readonly pending: DapMessage[] = [];  // waiting for the server to connect
+    private readonly pending: DapMessage[] = [];
     private readonly timers: NodeJS.Timeout[] = [];
     private reconnectTimer: NodeJS.Timeout | undefined;
 
-    // Requests of the extension itself, by seq
-    private readonly own = new Map<number, (r: Reply) => void>();
+    private readonly ownRequests = new Map<number, (r: Reply) => void>();
     private ownSeq = 1500000000;
 
     private readonly setup: Setup = {
@@ -204,7 +201,6 @@ export class OdSession extends EventEmitter {
         this.toServer(req);
     }
 
-    /** Send the setup VS Code would send, with no breakpoints */
     private startInternal(): void {
         const req = (command: string, args: object): DapRequest => ({ seq: this.ownSeq++, type: 'request', command, arguments: args });
         const initialize = req('initialize', { adapterID: 'opendream', clientID: 'opendream-od', linesStartAt1: true,
@@ -214,23 +210,23 @@ export class OdSession extends EventEmitter {
         const done = req('configurationDone', {});
         Object.assign(this.setup, { initialize, launch, exceptions, done });
         for (const r of [initialize, launch, exceptions, done]) {
-            this.own.set(r.seq, () => {});
+            this.ownRequests.set(r.seq, () => {});
             this.toServer(r);
         }
         this.startServer(true);
     }
 
-    /** A request of the extension itself, like hotreload or reboot. It waits through a reboot for the new server. */
+    /** Send a request of our own, like hotreload or reboot. During a reboot it waits for the new server. */
     serverRequest(command: string, args: object = {}, ms = 120000): Promise<Reply> {
         if (this.ended || this.cfg.noDebug && !this.internal)
             return Promise.resolve({ success: false, message: "the server isn't connected" });
         return new Promise(resolve => {
             const seq = this.ownSeq++;
             const timer = setTimeout(() => {
-                this.own.delete(seq);
+                this.ownRequests.delete(seq);
                 resolve({ success: false, message: `the server didn't answer within ${ms / 1000} seconds` });
             }, ms);
-            this.own.set(seq, r => {
+            this.ownRequests.set(seq, r => {
                 clearTimeout(timer);
                 resolve(r);
             });
@@ -242,7 +238,7 @@ export class OdSession extends EventEmitter {
     resendBreakpoints(): void {
         for (const req of this.setup.breakpoints.values()) {
             const seq = this.ownSeq++;
-            this.own.set(seq, r => {
+            this.ownRequests.set(seq, r => {
                 if (!r.success)
                     this.log(`[hot reload] Couldn't set the breakpoints again: ${r.message}`);
             });
@@ -290,13 +286,13 @@ export class OdSession extends EventEmitter {
     }
 
     private responseFromServer(msg: DapResponse): void {
-        const done = this.own.get(msg.request_seq);
+        const done = this.ownRequests.get(msg.request_seq);
         if (done) {
-            this.own.delete(msg.request_seq);
+            this.ownRequests.delete(msg.request_seq);
             done({ success: msg.success, body: msg.body, message: msg.message });
             return;
         }
-        // VS Code had its answers to the setup from the first server
+        // VS Code already got its answers from the first server
         if (this.replayed.delete(msg.request_seq)) {
             if (this.replayed.size === 0)
                 this.replaying = false;
@@ -356,7 +352,7 @@ export class OdSession extends EventEmitter {
             this.spawnServer(0);
             return;
         }
-        // Open for the whole session, as the server of a rebooted world connects to the same port
+        // Stays open, since the server connects again after a world.Reboot()
         const listener = net.createServer(sock => this.serverConnected(sock));
         this.listener = listener;
         listener.on('error', e => this.fail(`Couldn't open a port for the debugger: ${e.message}`));
@@ -391,7 +387,7 @@ export class OdSession extends EventEmitter {
             this.stop('stopped');
             return;
         }
-        // The server's host process lives on through a world.Reboot(). A crash ends it, and that ends the session.
+        // The server process survives a world.Reboot(). If it crashed, its exit event ends the session.
         this.log('[session] the server closed the debugger connection, waiting for it to come back');
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = setTimeout(() => {
@@ -441,7 +437,7 @@ export class OdSession extends EventEmitter {
                 return;
             if (!debugPort)
                 this.startClients();
-            else  // older releases have no ready event, so the clients start a little later anyway
+            else  // older releases don't send a ready event
                 this.timers.push(setTimeout(() => this.startClients(), 8000));
         });
         if (!server)
@@ -529,15 +525,14 @@ export class OdSession extends EventEmitter {
         this.sock?.destroy();
         this.listener?.close();
         this.guard.stop(sync);
-        for (const done of this.own.values())
+        for (const done of this.ownRequests.values())
             done({ success: false, message: 'the session ended' });
-        this.own.clear();
+        this.ownRequests.clear();
         this.event('terminated');
         this.event('exited', { exitCode: this.exitCode });
         this.emit('ended', sync);
     }
 
-    /** PIDs of the server and the clients */
     pids(): number[] {
         return [this.server?.pid, ...this.clients.map(c => c.proc.pid)].filter((p): p is number => !!p);
     }

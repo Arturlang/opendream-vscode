@@ -1,6 +1,6 @@
 'use strict';
 // Stand-in for OpenDreamServer in the hot reload tests: speaks the server's side of the debugger protocol
-// (README "Hot reload"), with no world. Started as the server is: node standin_server.js --cvar ... .
+// (see src/session.ts), with no world. Started as the server is: node standin_server.js --cvar ... .
 // Every request goes to standin_log.txt in the working folder (one JSON per line). The answer to "hotreload"
 // comes from standin_reply.json there if present ({applied, counts, problems, delayMs}), else "applied".
 const fs = require('fs');

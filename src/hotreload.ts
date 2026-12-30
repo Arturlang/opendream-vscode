@@ -1,5 +1,5 @@
-// Hot reload of one session: a save compiles the game into a second json beside the running one, and the server
-// is asked to load it. No vscode import here, so the tests can drive it from plain node.
+// Compiles the game to a second json on save and has the server load it. Don't import vscode here, the tests run
+// this in plain node.
 import * as fs from 'fs';
 import * as path from 'path';
 import { Reply } from './dap';
@@ -41,7 +41,7 @@ export type ReloadResult =
     | { kind: 'unsupported' }
     | { kind: 'failed'; error: string };
 
-/** A list replaces what was shown before; a missing one leaves it */
+/** A missing list leaves the markers as they are */
 export interface ReloadDiagnostics {
     compile?: CompileDiagnostic[];
     problems?: ReloadProblem[];
@@ -49,7 +49,6 @@ export interface ReloadDiagnostics {
 
 export interface HotReloadOptions {
     compiler: string;
-    /** Arguments before the compiler's own */
     compilerPrefix?: string[];
     compilerArgs: string[];
     dme: string;
@@ -60,7 +59,6 @@ export interface HotReloadOptions {
     onResult?(result: ReloadResult): void;
 }
 
-/** What HotReload needs from the session it runs in */
 export interface HotReloadHost {
     request(command: string, args: object): Promise<Reply>;
     console(text: string): void;
@@ -79,7 +77,6 @@ interface RunningCompiler {
     cancelled: boolean;
 }
 
-// Files the compile reads. Other files under the game folder are resources.
 const CODE = new Set(['.dm', '.dme', '.dmf', '.dmm', '.dmp', '.dms']);
 export const RESOURCE = new Set(['.dmi', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.ogg', '.wav', '.mp3', '.mid', '.midi',
     '.xm', '.mod', '.s3m', '.it', '.ttf', '.css', '.html', '.htm']);
@@ -95,7 +92,7 @@ function removeFile(file: string): void {
     try { fs.unlinkSync(file); } catch { /* not there */ }
 }
 
-// What the server counts in a reload, in the words of the Debug Console
+// The server's counts and how we word them
 const COUNTS = [
     ['procs', 'proc', 'changed'], ['procsAdded', 'proc', 'added'], ['procsRemoved', 'proc', 'removed'],
     ['types', 'type', 'added'], ['vars', 'var', 'added'], ['defaults', 'default value', 'changed'],
@@ -117,8 +114,8 @@ export class HotReload {
     private compileGen = 0;            // a newer save makes older compiles stale
     private timer: NodeJS.Timeout | undefined;
     private codeDirty = false;
-    private busy = false;              // a hotreload request is out
-    private again = false;             // a save came while busy
+    private busy = false;
+    private again = false;
     private unsupported = false;
     private noOutputOption = false;
     private noVarLocations = false;
@@ -211,7 +208,6 @@ export class HotReload {
         if (this.disposed)
             return;
         if (!reply.success && /Unknown request/i.test(reply.message || '')) {
-            // An older OpenDream; F5 and breakpoints still work there
             this.unsupported = true;
             this.host.console("This version of OpenDream doesn't support hot reload.");
             this.setState('off');
@@ -303,11 +299,11 @@ export class HotReload {
     private runCompiler(): Promise<{ code: number | null; lines: string[]; cancelled: boolean }> {
         const dme = path.basename(this.opts.dme);
         const args = [...this.opts.compilerArgs];
-        // Refused var changes get their line from this
+        // Gives us the line of var changes that need a reboot
         if (!this.noVarLocations)
             args.push('--var-locations');
         if (this.noOutputOption) {
-            // The json is named after the first file, so a wrapper .dme gives it another name
+            // The json is named after the .dme, so compile one with another name
             fs.writeFileSync(this.wrapper, `#include "${dme}"\n`);
             args.push(path.basename(this.wrapper));
         } else {
@@ -332,7 +328,6 @@ export class HotReload {
                 resolve({ code, lines, cancelled: running.cancelled });
             };
             child.on('error', e => { lines.push(e.message); finish(-1); });
-            // 'close' comes after the last line of output
             child.on('close', finish);
         });
     }
@@ -374,7 +369,6 @@ export class HotReload {
         void this.killCompiler(sync);
     }
 
-    /** The world rebooted, so the changes it held back are in now */
     rebooted(): void {
         if (this.state === 'reboot') {
             this.opts.onDiagnostics?.({ problems: [] });

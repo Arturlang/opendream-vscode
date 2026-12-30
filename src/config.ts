@@ -6,7 +6,6 @@ import { CancelToken, Cancelled, LocalRelease, Releases } from './release';
 
 export const TYPE = 'opendream-od';
 
-/** The opendreamDebug.* settings */
 export interface Settings {
     path: string;
     version: string;
@@ -40,7 +39,6 @@ export interface OdDebugConfig extends vscode.DebugConfiguration {
     __odRelease?: { tag: string; commit?: string };
 }
 
-/** The settings a task or command needs; a launch configuration can replace some of them */
 export type Overrides = Partial<OdDebugConfig>;
 
 interface TestProgram {

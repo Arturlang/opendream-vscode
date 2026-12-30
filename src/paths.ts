@@ -6,7 +6,6 @@ export interface Programs {
     server: string;
     client: string | null;
     compiler: string | null;
-    /** The checkout, when it can be built */
     source: string | null;
 }
 
@@ -18,7 +17,6 @@ interface Layout {
 }
 
 const LAYOUTS: Layout[] = [
-    // Built checkout
     { server: 'bin/Content.Server/OpenDreamServer', clients: ['bin/Content.Client/OpenDreamClient'], compiler: 'bin/DMCompiler/DMCompiler', source: 'OpenDream.slnx' },
     // Release with server/ and client/ side by side. The Linux client has its program in bin/ only.
     { server: 'server/OpenDreamServer', clients: ['client/OpenDreamClient', 'client/bin/Content.Client/OpenDreamClient'], compiler: 'server/DMCompiler' },
@@ -46,7 +44,6 @@ export function resolve(root: string | undefined, platform = process.platform): 
     throw new Error(`There's no OpenDream server in ${root}. Check the path in your settings.`);
 }
 
-/** The given .dme (absolute or relative to the folder), else the first one in the folder */
 export function findDme(folder: string, given?: string): string {
     if (given)
         return path.resolve(folder, given);

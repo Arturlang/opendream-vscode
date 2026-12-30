@@ -38,7 +38,6 @@ async function runTask(task: vscode.Task): Promise<number | undefined> {
             if (e.execution === execution)
                 finish(e.exitCode);
         });
-        // A terminated task may end with no exit code
         const taskEnd = vscode.tasks.onDidEndTask(e => {
             if (e.execution === execution)
                 setTimeout(() => finish(undefined), 500);
@@ -52,7 +51,6 @@ function compilerOf(programs: Programs): string {
     return programs.compiler;
 }
 
-/** Compile the game; false when it has errors */
 export async function compile(config: Overrides = {}): Promise<boolean> {
     const compiler = compilerOf(programsOf(config));
     return await runTask(compileTask(folderOf(config), dmeOf(config), compiler)) === 0;

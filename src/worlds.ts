@@ -1,4 +1,4 @@
-// The running worlds of this window: hot reload, its status bar item, Problems markers and the world actions
+// The running worlds with their status bar item, Problems markers and actions
 import * as vscode from 'vscode';
 import { OdDebugConfig, setting, testPrograms } from './config';
 import {
@@ -81,7 +81,6 @@ export class Worlds implements vscode.Disposable {
         this.render();
     }
 
-    /** Release tags that are running now */
     tagsInUse(): Set<string> {
         return new Set(this.list.flatMap(w => w.config.__odRelease ? [w.config.__odRelease.tag] : []));
     }
@@ -233,7 +232,6 @@ export class Worlds implements vscode.Disposable {
         this.render();
     }
 
-    /** Run an action on the current world */
     async command(action: ActionId): Promise<void> {
         const w = this.current();
         if (w)
