@@ -3,6 +3,7 @@
 // port we listen on. No vscode import here, so the tests can drive it from plain node.
 import { EventEmitter } from 'events';
 import * as net from 'net';
+import * as os from 'os';
 import * as path from 'path';
 import { DapEvent, DapMessage, DapRequest, DapResponse, OutputCategory, Reply } from './dap';
 import { Child, Guard, killTree, start } from './proc';
@@ -74,6 +75,7 @@ export class OdSession extends EventEmitter {
     private listener: net.Server | null = null;
     private connects = 0;
     private stopping = false;
+    private exitCode = 0;
     private readonly pending: DapMessage[] = [];  // messages from before the server connected
     private readonly timers: NodeJS.Timeout[] = [];
     private reconnectTimer: NodeJS.Timeout | undefined;
@@ -432,11 +434,14 @@ export class OdSession extends EventEmitter {
         this.server = server;
         this.guard.add(server.pid);
         server.on('error', e => this.fail(`Cannot start the server: ${e.message}`));
-        server.on('exit', code => {
+        server.on('exit', (code, signal) => {
             this.guard.remove(server.pid);
-            this.log(`[server] exited with code ${code}`);
-            if (!this.stopping && !this.ended)
-                this.output(`OpenDream server exited (code ${code}).`, 'important');
+            this.log(`[server] exited with ${signal || `code ${code}`}`);
+            if (!this.stopping && !this.ended) {
+                // 128 + signal, as shells report it
+                this.exitCode = code ?? 128 + os.constants.signals[signal!];
+                this.output(`The server exited with ${signal || `code ${code}`}.`, 'important');
+            }
             this.stop('server exited');
         });
     }
@@ -491,6 +496,7 @@ export class OdSession extends EventEmitter {
     }
 
     private fail(text: string): void {
+        this.exitCode = 1;
         this.output(text, 'important');
         this.stop(text);
     }
@@ -515,7 +521,7 @@ export class OdSession extends EventEmitter {
             done({ success: false, message: 'the session ended' });
         this.own.clear();
         this.event('terminated');
-        this.event('exited', { exitCode: 0 });
+        this.event('exited', { exitCode: this.exitCode });
         this.emit('ended', sync);
     }
 

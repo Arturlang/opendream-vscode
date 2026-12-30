@@ -118,6 +118,9 @@ function connect() {
             case 'reconnectClients':
                 respond(req, { clients: 0 });
                 break;
+            case 'crash':
+                process.exit(req.arguments.code);
+                break;
             case 'disconnect':
             case 'terminate':
                 respond(req);

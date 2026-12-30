@@ -318,6 +318,20 @@ async function main() {
         check('stop ends every process', await stopWorld(w));
     }
 
+    // 11. The session's exit code: the server's own when it ends by itself, 0 after a stop
+    if (want(11)) {
+        const exitCode = w => w.v.events.find(e => e.event === 'exited').body.exitCode;
+        const crashed = await startWorld(caseDir('crash'));
+        const pids = crashed.v.session.pids();
+        void crashed.v.session.serverRequest('crash', { code: 3 });
+        await crashed.v.event('terminated', 10000);
+        check('server exits by itself: the session reports its exit code', exitCode(crashed) === 3, `${exitCode(crashed)}`);
+        check('server exits by itself: every process ends', await t.allGone(pids));
+        const stopped = await startWorld(caseDir('stopped'));
+        await stopWorld(stopped);
+        check('stop: exit code 0', exitCode(stopped) === 0, `${exitCode(stopped)}`);
+    }
+
     finish();
 }
 
