@@ -27,7 +27,7 @@ export interface CompileDiagnostic {
     message: string;
 }
 
-/** A change the running world can't take */
+/** A change that can't be hot reloaded */
 export interface ReloadProblem {
     file: string;
     line: number;
@@ -41,7 +41,7 @@ export type ReloadResult =
     | { kind: 'unsupported' }
     | { kind: 'failed'; error: string };
 
-/** A missing list leaves the markers as they are */
+/** Omit a list to keep its current markers */
 export interface ReloadDiagnostics {
     compile?: CompileDiagnostic[];
     problems?: ReloadProblem[];
@@ -150,7 +150,7 @@ export class HotReload {
         this.setState(on ? 'idle' : 'off');
     }
 
-    /** A file was saved, or a resource changed on disk. False when hot reload has no use for it. */
+    /** Called when a file is saved or a resource changes on disk. Returns false if hot reload ignores the file. */
     saved(file: string): boolean {
         if (!this.enabled || this.disposed || !inside(this.dir, file))
             return false;
@@ -173,7 +173,7 @@ export class HotReload {
             this.again = true;
             return;
         }
-        // A newer save cancels the running compile, and the old process is gone before the new one starts
+        // A newer save cancels the running compile. Wait for the old process to exit before starting the next.
         const gen = ++this.compileGen;
         if (this.compiler)
             this.codeDirty = true;
@@ -194,7 +194,7 @@ export class HotReload {
                 return;
             }
         } else {
-            // Only resources changed. The server reads them again when it gets the json of the next boot.
+            // Only resources changed. The server reloads them when it gets the next boot's json.
             fs.copyFileSync(this.opts.json, this.reloadJson);
         }
         await this.sendReload();
@@ -235,7 +235,7 @@ export class HotReload {
         const needs = problems.some((p: ReloadProblem) => p.needs === 'rebuild') ? 'rebuild' : 'reboot';
         this.opts.onDiagnostics?.({ problems });
         this.logResult(!!body.applied, counts, problems, needs);
-        // Turned off while the request was out
+        // Hot reload was turned off while the request was in flight
         if (this.enabled)
             this.setState(problems.length ? needs : 'idle');
         this.opts.onResult?.({ kind: body.applied ? 'applied' : 'refused', counts, problems });
@@ -266,7 +266,7 @@ export class HotReload {
         }
     }
 
-    /** Compile into reloadJson, again without the options an older DMCompiler doesn't know */
+    /** Compile into reloadJson. Retries without the options an older DMCompiler doesn't support. */
     private async compile(): Promise<CompileResult> {
         while (true) {
             const { code, lines, cancelled } = await this.runCompiler();
@@ -299,11 +299,11 @@ export class HotReload {
     private runCompiler(): Promise<{ code: number | null; lines: string[]; cancelled: boolean }> {
         const dme = path.basename(this.opts.dme);
         const args = [...this.opts.compilerArgs];
-        // Gives us the line of var changes that need a reboot
+        // Lets us report the line of var changes that need a reboot
         if (!this.noVarLocations)
             args.push('--var-locations');
         if (this.noOutputOption) {
-            // The json is named after the .dme, so compile one with another name
+            // DMCompiler names the json after the .dme, so compile a wrapper .dme with a different name
             fs.writeFileSync(this.wrapper, `#include "${dme}"\n`);
             args.push(path.basename(this.wrapper));
         } else {
@@ -350,7 +350,7 @@ export class HotReload {
         return out;
     }
 
-    /** Kill the compiler; resolves when its process has exited */
+    /** Kill the compiler. Resolves once its process has exited. */
     private killCompiler(sync = false): Promise<void> {
         const running = this.compiler;
         if (!running)
@@ -383,7 +383,7 @@ export class HotReload {
     }
 }
 
-/** Hot reload over a session's debugger connection. It ends with the session. */
+/** Hot reload over a session's debugger connection. Disposed when the session ends. */
 export function forSession(session: OdSession, opts: HotReloadOptions): HotReload {
     const hr = new HotReload({
         ...opts,

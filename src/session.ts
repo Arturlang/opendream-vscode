@@ -1,4 +1,4 @@
-// The debug adapter VS Code talks to. It starts the server and clients of one session and passes messages on to the
+// The debug adapter VS Code talks to. It starts a session's server and clients and forwards messages to the
 // debug adapter in the server. Don't import vscode here, the tests run this in plain node.
 import { EventEmitter } from 'events';
 import * as net from 'net';
@@ -31,7 +31,7 @@ export interface SessionConfig {
     hotReload: boolean;
 }
 
-/** Sent by the server when the world is up. boot goes up with each world.Reboot(). */
+/** Sent by the server when the world is up. boot increments on each world.Reboot(). */
 export interface ReadyBody {
     gamePort?: number;
     boot?: number;
@@ -49,7 +49,7 @@ interface GameClient {
     exited: boolean;
 }
 
-/** What VS Code sent at the start, kept to send again after a world.Reboot() */
+/** VS Code's setup requests, saved so they can be resent after a world.Reboot() */
 interface Setup {
     initialize: DapRequest | null;
     launch: DapRequest | null;
@@ -88,7 +88,7 @@ export class OdSession extends EventEmitter {
     private replaySeq = 1000000000;
     private replaying = false;
 
-    /** send goes to VS Code, log to the output channel */
+    /** send writes to VS Code, log writes to the output channel */
     constructor(readonly cfg: SessionConfig, private readonly send: (msg: DapMessage) => void,
         readonly log: (line: string) => void = () => {}) {
         super();
@@ -193,7 +193,7 @@ export class OdSession extends EventEmitter {
                     this.stop('stopped');
                     return;
                 }
-                // The server shuts itself down; what's left after a grace time is killed
+                // The server shuts itself down. Anything still running after the grace period is killed.
                 this.stopping = true;
                 this.timers.push(setTimeout(() => this.stop('stopped'), STOP_GRACE));
                 break;
@@ -234,7 +234,7 @@ export class OdSession extends EventEmitter {
         });
     }
 
-    /** A hot reload moves the code, so the line breakpoints are set again */
+    /** Line breakpoints have to be resent after a hot reload, since the code moved */
     resendBreakpoints(): void {
         for (const req of this.setup.breakpoints.values()) {
             const seq = this.ownSeq++;
@@ -352,7 +352,7 @@ export class OdSession extends EventEmitter {
             this.spawnServer(0);
             return;
         }
-        // Stays open, since the server connects again after a world.Reboot()
+        // Keep listening, since the server reconnects after a world.Reboot()
         const listener = net.createServer(sock => this.serverConnected(sock));
         this.listener = listener;
         listener.on('error', e => this.fail(`Couldn't open a port for the debugger: ${e.message}`));
@@ -372,7 +372,7 @@ export class OdSession extends EventEmitter {
         this.connects++;
         sock.setNoDelay(true);
         this.readFrom(sock);
-        // A reset when the server dies; 'close' follows
+        // The socket resets when the server dies. 'close' fires right after.
         sock.on('error', e => this.log(`[adapter] ${e.message}`));
         sock.on('close', () => this.serverClosed());
         if (this.connects > 1)
@@ -414,7 +414,7 @@ export class OdSession extends EventEmitter {
         this.output('The world rebooted.');
     }
 
-    /** Start a program. If that fails, at once or later, the session ends. */
+    /** Start a program. The session ends if it fails to start or errors later. */
     private tryStart(what: string, exe: string, args: string[], opts: StartOptions, onLine: (line: string) => void): Child | null {
         const failed = (e: Error) => this.fail(`Couldn't start the ${what}: ${e.message}`);
         try {
@@ -486,13 +486,13 @@ export class OdSession extends EventEmitter {
         proc.on('exit', code => {
             this.guard.remove(proc.pid);
             this.log(`[client${number}] exited with code ${code}`);
-            // Helpers of the client's web view can outlive it
+            // The client's web view helper processes can outlive it
             killTree(proc.pid);
             gone();
         });
     }
 
-    /** End the session from our side; the server gets a chance to shut down by itself */
+    /** End the session from our side, giving the server a chance to shut down on its own */
     private stopFromHere(why: string): void {
         if (this.sock && !this.stopping) {
             this.stopping = true;

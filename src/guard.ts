@@ -1,5 +1,5 @@
-// The watchdog of Guard in proc.ts, run as its own process: node guard.js <host pid> <pid file>.
-// When the host is gone it kills the process trees listed in the file, then deletes the file.
+// Watchdog process for Guard in proc.ts. Run as node guard.js <host pid> <pid file>.
+// Once the host exits, it kills the process trees listed in the file and deletes the file.
 import * as fs from 'fs';
 import { alive, killTree } from './proc';
 

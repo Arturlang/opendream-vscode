@@ -1,4 +1,4 @@
-// The running worlds with their status bar item, Problems markers and actions
+// Tracks the running worlds and their status bar item, Problems markers and actions
 import * as vscode from 'vscode';
 import { OdDebugConfig, setting, testPrograms } from './config';
 import {
@@ -111,7 +111,7 @@ export class Worlds implements vscode.Disposable {
             w.hr?.saved(file);
     }
 
-    /** The world of the focused debug session, else the newest */
+    /** The focused debug session's world, or the newest one if none is focused */
     private current(): World | undefined {
         const active = vscode.debug.activeDebugSession;
         return this.list.find(w => w.session.id === active?.id) || this.list[this.list.length - 1];

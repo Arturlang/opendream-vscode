@@ -18,9 +18,9 @@ interface Layout {
 
 const LAYOUTS: Layout[] = [
     { server: 'bin/Content.Server/OpenDreamServer', clients: ['bin/Content.Client/OpenDreamClient'], compiler: 'bin/DMCompiler/DMCompiler', source: 'OpenDream.slnx' },
-    // Release with server/ and client/ side by side. The Linux client has its program in bin/ only.
+    // Release with server/ and client/ side by side. The Linux client's binary is only in bin/.
     { server: 'server/OpenDreamServer', clients: ['client/OpenDreamClient', 'client/bin/Content.Client/OpenDreamClient'], compiler: 'server/DMCompiler' },
-    // Linux archives unpacked by hand
+    // Manually unpacked Linux archives
     { server: 'server-linux/OpenDreamServer', clients: ['client-linux/bin/Content.Client/OpenDreamClient'], compiler: 'server-linux/DMCompiler' },
     // The server folder of a release
     {

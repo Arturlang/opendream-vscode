@@ -28,7 +28,7 @@ interface GithubRelease {
 
 export interface LocalRelease {
     tag: string;
-    /** Missing for releases that name their archives after the tag */
+    /** Undefined for releases whose archives are named after the tag */
     commit?: string;
     folder: string;
     downloaded: string;
@@ -38,11 +38,11 @@ export interface ReleaseOptions {
     storage: string;
     repo: string;
     log?(line: string): void;
-    /** Set by tests; the platform to get archives for */
+    /** Platform to get archives for. Only tests set this. */
     platform?: NodeJS.Platform;
 }
 
-/** fraction is missing when the length of a step isn't known */
+/** fraction is undefined when a step's length isn't known */
 export type Progress = (message: string, fraction?: number) => void;
 
 export function releaseName(r: { tag: string; commit?: string }): string {
@@ -51,13 +51,13 @@ export function releaseName(r: { tag: string; commit?: string }): string {
 
 const DEFAULT_ENDPOINT: Endpoint = {
     api: 'https://api.github.com',
-    // The asset link is on github.com; it redirects to GitHub's asset hosts
+    // Asset links are on github.com and redirect to GitHub's asset hosts
     hosts: [/^github\.com$/, /^api\.github\.com$/, /^[a-z0-9-]+\.githubusercontent\.com$/],
     http: false,
 };
 let endpoint = DEFAULT_ENDPOINT;
 
-/** For tests: a stand-in GitHub on localhost */
+/** Points requests at a fake GitHub on localhost, for tests */
 export function setTestEndpoint(api: string | null, hosts: string[] = []): void {
     endpoint = api ? { api, hosts, http: true } : DEFAULT_ENDPOINT;
 }
@@ -74,7 +74,7 @@ class HttpError extends Error {
     }
 }
 
-/** cancel() stops the requests and processes that listen to it */
+/** cancel() aborts the requests and processes subscribed to it */
 export class CancelToken {
     cancelled = false;
     private readonly listeners: (() => void)[] = [];
@@ -165,7 +165,7 @@ const ARCHIVES: Partial<Record<NodeJS.Platform, { os: string; server: RegExp; cl
     },
 };
 
-/** Sorts by version: v0.9.0, v0.10.0-rc1, v0.10.0. Tags that aren't versions come first. */
+/** Sorts tags by version, like v0.9.0, v0.10.0-rc1, v0.10.0. Tags that aren't versions come first. */
 export function compareTags(a: string, b: string): number {
     const [va, vb] = [a, b].map(t => /^v?(\d+\.\d+\.\d+)(-.+)?$/.exec(t));
     const compare = (x: string, y: string) => x.localeCompare(y, 'en', { numeric: true });
@@ -194,7 +194,7 @@ function hasTopFolder(listing: string[]): boolean {
     return new Set(names.map(n => n.split('/')[0])).size === 1 && names.every(n => n.includes('/'));
 }
 
-/** Delete a folder. A file that's still closing gets a few more tries. */
+/** Delete a folder, retrying a few times if a file is still being closed */
 async function removeWhenFree(dir: string): Promise<void> {
     for (let i = 0; i < 20; i++) {
         try {
@@ -206,7 +206,7 @@ async function removeWhenFree(dir: string): Promise<void> {
     }
 }
 
-// The latest release by repository. GitHub is asked once per VS Code session.
+// Latest release per repository, fetched from GitHub once per VS Code session
 const latestThisSession = new Map<string, string>();
 
 export class Releases {
@@ -249,7 +249,7 @@ export class Releases {
 
     remove(tag: string): void {
         const dir = this.folder(tag);
-        // Renamed first, so a half deleted folder never counts as a release
+        // Rename first so a half-deleted folder is never mistaken for a release
         const gone = path.join(this.storage, `.delete-${tag}-${Date.now()}`);
         fs.renameSync(dir, gone);
         fs.rmSync(gone, { recursive: true, force: true });
@@ -261,7 +261,7 @@ export class Releases {
         return 'OpenDream releases are only for Windows and Linux. Set opendreamDebug.path to your own build instead.';
     }
 
-    /** The downloaded tag a version stands for, without asking GitHub */
+    /** Resolves a version to a downloaded tag without asking GitHub */
     localTag(version: string): string | null {
         if (version !== 'latest')
             return this.local(version) ? version : null;
@@ -271,7 +271,7 @@ export class Releases {
         return this.list()[0]?.tag ?? null;
     }
 
-    /** The tag of a version. Without GitHub, latest is the newest downloaded one. */
+    /** Resolves a version to a tag. Offline, latest means the newest downloaded tag. */
     private async resolveTag(version: string, token: CancelToken): Promise<string> {
         if (version !== 'latest')
             return version;
@@ -339,7 +339,7 @@ export class Releases {
             const info = { tag, commit, repository: this.repo, downloaded };
             fs.writeFileSync(path.join(tmp, 'opendream-release.json'), JSON.stringify(info, null, 2));
             token.check();
-            // Only a complete folder gets the tag's name
+            // The folder is renamed to the tag only once it's complete
             fs.renameSync(tmp, this.folder(tag));
             this.log(`[release] ${tag} downloaded to ${this.folder(tag)}`);
             return { tag, commit, folder: this.folder(tag), downloaded, isNew: true };
@@ -349,7 +349,7 @@ export class Releases {
         }
     }
 
-    /** Download one asset. The file gets its name when it's whole and has the size GitHub gave. */
+    /** Download one asset. It's renamed to its final name once the size matches what GitHub reported. */
     private async download(asset: Asset, file: string, token: CancelToken, onBytes: (n: number) => void): Promise<void> {
         const part = file + '.part';
         const res = await get(asset.browser_download_url, 'application/octet-stream', token);
@@ -388,7 +388,7 @@ export class Releases {
     }
 
     private tarExe(): string {
-        // The tar of Windows reads zips; one from Git on PATH doesn't
+        // Windows' own tar can read zips. The Git one on PATH can't.
         if (process.platform === 'win32')
             return path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
         return 'tar';

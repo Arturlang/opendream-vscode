@@ -1,4 +1,4 @@
-// Builds, launches and debugs DM games on OpenDream. Language features stay with the DreamMaker Language Client.
+// Extension entry point. Registers the commands, the debugger and the tasks.
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {

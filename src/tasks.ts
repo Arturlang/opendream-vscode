@@ -16,7 +16,7 @@ function compileTask(folder: string, dme: string, compiler: string): vscode.Task
 }
 
 function buildEngineTask(source: string): vscode.Task {
-    // No MSBuild nodes or compiler servers stay behind after the build
+    // Don't leave MSBuild nodes or compiler servers running after the build
     const env = { MSBUILDDISABLENODEREUSE: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1' };
     const args = ['build', 'OpenDream.slnx', '-c', 'Release', '-p:UseSharedCompilation=false', '-p:NuGetAudit=false', '-v', 'q'];
     const task = new vscode.Task({ type: TYPE, action: 'build-engine' }, vscode.TaskScope.Workspace, 'build OpenDream', TYPE,

@@ -1,4 +1,4 @@
-// The parts of the Debug Adapter Protocol the extension reads or writes itself. Other messages pass through as they are.
+// The Debug Adapter Protocol messages the extension handles itself. Everything else is forwarded unchanged.
 
 export interface DapRequest {
     seq: number;

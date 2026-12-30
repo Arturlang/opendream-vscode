@@ -1,4 +1,4 @@
-// Starting and killing the processes of a session
+// Starts and kills a session's processes
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -10,7 +10,7 @@ export type Child = cp.ChildProcessByStdio<null, Readable, Readable>;
 export interface StartOptions {
     cwd: string;
     hidden?: boolean;
-    /** Goes before args. The tests use it to run node <script> as the program. */
+    /** Prepended to args. Tests use it to run node <script> as the program. */
     prefix?: string[];
 }
 
@@ -25,7 +25,7 @@ export function alive(pid: number): boolean {
     }
 }
 
-/** Kill a process from start() and its children. sync is for deactivate(), where nothing async finishes. */
+/** Kill a process from start() and its children. sync is for deactivate(), where async work never finishes. */
 export function killTree(pid: number | undefined, sync = false): void {
     if (!pid)
         return;
@@ -38,14 +38,14 @@ export function killTree(pid: number | undefined, sync = false): void {
         else
             cp.spawn('taskkill', args, { windowsHide: true, stdio: 'ignore' });
     } else {
-        // The whole process group; children can outlive the process that leads it
+        // Kill the whole process group, since children can outlive the group leader
         try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
     }
 }
 
 /**
- * A watchdog outside the editor's process. If VS Code is killed or crashes, it kills the PIDs listed in its file.
- * A normal end of the session stops the watchdog first.
+ * A watchdog that runs outside the editor's process. If VS Code is killed or crashes, it kills the PIDs listed
+ * in its file. A session that ends normally stops the watchdog first.
  */
 export class Guard {
     readonly file = path.join(os.tmpdir(), `opendream-od-guard-${process.pid}-${Date.now()}.txt`);
@@ -90,7 +90,7 @@ export class Guard {
     }
 }
 
-/** Start a program and hand its output to onLine line by line */
+/** Start a program and call onLine for each line of its output */
 export function start(exe: string, args: string[], opts: StartOptions, onLine: (line: string) => void): Child {
     const child = cp.spawn(exe, [...(opts.prefix || []), ...args], {
         cwd: opts.cwd,

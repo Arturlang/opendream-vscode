@@ -46,7 +46,7 @@ interface TestProgram {
     prefix: string[];
 }
 
-/** Stand-ins for the server and the compiler, set by the tests only */
+/** Test-only overrides for the server and compiler binaries */
 export let testPrograms: { server?: TestProgram; compiler?: TestProgram } = {};
 
 export function setTestPrograms(programs: typeof testPrograms): void {
@@ -70,7 +70,7 @@ export function setting<K extends keyof Settings>(name: K): Settings[K] {
     return vscode.workspace.getConfiguration('opendreamDebug').get(name) as Settings[K];
 }
 
-/** The game folder: the one of the launch configuration, else the first in the workspace */
+/** The game folder from the launch config, or the first workspace folder if it has none */
 export function folderOf(config: Overrides = {}): string {
     const folder = config.__folder || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!folder)
@@ -82,7 +82,7 @@ export function dmeOf(config: Overrides = {}): string {
     return paths.findDme(folderOf(config), config.dme || setting('dme'));
 }
 
-/** The release to run, or an empty string for the opendreamDebug.path folder */
+/** Release tag to run, or '' to use opendreamDebug.path */
 export function versionOf(config: Overrides = {}): string {
     return (config.version || setting('version') || '').trim();
 }
