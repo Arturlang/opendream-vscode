@@ -48,7 +48,7 @@ async function runTask(task: vscode.Task): Promise<number | undefined> {
 
 function compilerOf(programs: Programs): string {
     if (!programs.compiler)
-        throw new Error('DMCompiler was not found next to the server.');
+        throw new Error("There's no DMCompiler next to the OpenDream server.");
     return programs.compiler;
 }
 
@@ -61,7 +61,7 @@ export async function compile(config: Overrides = {}): Promise<boolean> {
 export async function buildEngine(): Promise<void> {
     const { source } = programsOf();
     if (!source)
-        throw new Error('opendreamDebug.path is not an OpenDream source checkout (no OpenDream.slnx).');
+        throw new Error("opendreamDebug.path isn't an OpenDream checkout, so there's nothing to build.");
     await runTask(buildEngineTask(source));
 }
 

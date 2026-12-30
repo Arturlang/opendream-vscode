@@ -95,7 +95,7 @@ async function main() {
     const logs = [];
     const r2 = new rel.Releases({ storage, repo: REPO, platform: 'win32', log: s => logs.push(s) });
     const off = await r2.ensure('latest');
-    check('offline: latest is the newest downloaded', off.tag === 'v0.10.0' && !off.isNew && logs.some(s => /not reached/.test(s)), logs.join(' | '));
+    check('offline: latest is the newest downloaded', off.tag === 'v0.10.0' && !off.isNew && logs.some(s => /Couldn't reach GitHub/.test(s)), logs.join(' | '));
     let offErr = null;
     await r2.ensure('slow').catch(e => { offErr = e; });
     check('offline: a tag not downloaded fails and says why', offErr && /ECONNREFUSED|ECONNRESET|hang up|connect|answer/i.test(offErr.message), offErr && offErr.message);
@@ -122,13 +122,13 @@ async function main() {
     // A size that is not the API's: refused, nothing kept
     let sizeErr = null;
     await r.ensure('wrongsize').catch(e => { sizeErr = e; });
-    check('wrong size: refused with the sizes', sizeErr && /bytes, GitHub says/.test(sizeErr.message) && !r.local('wrongsize') && leftovers(storage).length === 0,
+    check('wrong size: refused with the sizes', sizeErr && /is \d+ bytes instead of \d+/.test(sizeErr.message) && !r.local('wrongsize') && leftovers(storage).length === 0,
         sizeErr && sizeErr.message);
 
     // An entry with .. in its path: not unpacked, nothing written outside
     let evilErr = null;
     await r.ensure('evil').catch(e => { evilErr = e; });
-    check('archive entry with ..: refused, nothing written outside', evilErr && /outside its folder/.test(evilErr.message)
+    check('archive entry with ..: refused, nothing written outside', evilErr && /land outside its folder/.test(evilErr.message)
         && !fs.existsSync(path.join(root, 'escaped.txt')) && !fs.existsSync(path.join(storage, 'escaped.txt'))
         && !fs.existsSync(path.join(root, 'escaped2.txt')) && !r.local('evil') && leftovers(storage).length === 0, evilErr && evilErr.message);
     check('bad entry names found', rel.badEntries(['ok/a.txt', '../x', 'a/../../b', '/etc/passwd', 'C:/x', 'a\\..\\b']).length === 5);
@@ -136,7 +136,7 @@ async function main() {
     // A missing tag
     let missErr = null;
     await r.ensure('v9.9.9').catch(e => { missErr = e; });
-    check('missing tag: says so', missErr && /has no release "v9.9.9"/.test(missErr.message), missErr && missErr.message);
+    check('missing tag: says so', missErr && /has no release called v9.9.9/.test(missErr.message), missErr && missErr.message);
 
     // Older releases have the tag in the archive names
     const old = await r.ensure('v0.8.0');
@@ -207,8 +207,8 @@ async function main() {
         const cfg2 = rec.provider.resolveDebugConfiguration(undefined, { compile: false });
         const out2 = await rec.provider.resolveDebugConfigurationWithSubstitutedVariables(undefined, cfg2);
         g2.slow = false;
-        const msg = rec.messages.find(x => x.kind === 'error');
-        check('F5, cancel in the notification: no launch, says nothing was kept', out2 === undefined && msg && /cancelled; nothing was kept/.test(msg.text),
+        const msg = rec.messages.find(x => x.kind === 'info');
+        check('F5, cancel in the notification: no launch, says it was cancelled', out2 === undefined && msg && /download was cancelled/.test(msg.text),
             msg && msg.text);
         rec.answers.push('v0.9.0');
         await rec.commands['opendreamDebug.manageReleases']();

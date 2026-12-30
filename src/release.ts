@@ -65,7 +65,7 @@ export function setTestEndpoint(api: string | null, hosts: string[] = []): void 
 
 export class Cancelled extends Error {
     constructor() {
-        super('cancelled');
+        super('the download was cancelled');
     }
 }
 
@@ -117,7 +117,7 @@ export function allowed(url: string): boolean {
 function get(url: string, accept: string, token: CancelToken, hops = 0): Promise<http.IncomingMessage> {
     return new Promise((resolve, reject) => {
         if (!allowed(url)) {
-            reject(new Error(`refused to connect to ${new URL(url).host} (only GitHub)`));
+            reject(new Error(`${new URL(url).host} isn't a GitHub address`));
             return;
         }
         const lib = url.startsWith('https:') ? https : http;
@@ -126,7 +126,7 @@ function get(url: string, accept: string, token: CancelToken, hops = 0): Promise
             if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
                 res.resume();
                 if (hops >= 5) {
-                    reject(new Error('too many redirects'));
+                    reject(new Error('GitHub redirected too many times'));
                     return;
                 }
                 get(new URL(res.headers.location, url).toString(), accept, token, hops + 1).then(resolve, reject);
@@ -139,7 +139,7 @@ function get(url: string, accept: string, token: CancelToken, hops = 0): Promise
             }
             resolve(res);
         });
-        req.setTimeout(30000, () => req.destroy(new Error('no answer within 30 s')));
+        req.setTimeout(30000, () => req.destroy(new Error("GitHub didn't answer within 30 seconds")));
         req.on('error', reject);
         token.on(() => req.destroy(new Cancelled()));
     });
@@ -295,8 +295,8 @@ export class Releases {
             const reason = (e as Error).message;
             const have = this.list();
             if (!have.length)
-                throw new Error(`cannot ask GitHub for the latest release (${reason}) and none is downloaded`);
-            this.log(`[release] GitHub not reached (${reason}): using ${have[0].tag}, the newest downloaded`);
+                throw new Error(`couldn't ask GitHub for the latest release: ${reason}`);
+            this.log(`[release] Couldn't reach GitHub (${reason}), using ${have[0].tag} instead`);
             return have[0].tag;
         }
     }
@@ -313,7 +313,7 @@ export class Releases {
         const release: GithubRelease = await getJson(`${endpoint.api}/repos/${this.repo}/releases/tags/${encodeURIComponent(tag)}`, token)
             .catch(e => {
                 if (e instanceof HttpError && e.status === 404)
-                    throw new Error(`${this.repo} has no release "${tag}"`);
+                    throw new Error(`${this.repo} has no release called ${tag}`);
                 throw e;
             });
         const { os, server: serverName, client: clientName } = ARCHIVES[this.platform]!;
@@ -333,11 +333,11 @@ export class Releases {
             for (const a of [server, client]) {
                 await this.download(a, path.join(tmp, a.name), token, n => {
                     done += n;
-                    progress(`Downloading OpenDream ${tag}: ${Math.round(done / 1048576)} of ${Math.round(total / 1048576)} MB`, done / total);
+                    progress(`Downloading ${tag} (${Math.round(done / 1048576)} of ${Math.round(total / 1048576)} MB)`, done / total);
                 });
             }
             for (const part of ['server', 'client'] as const) {
-                progress(`Unpacking the OpenDream ${tag} ${part}`);
+                progress(`Unpacking the ${part}`);
                 await this.unpack(files[part], path.join(tmp, part), token);
                 fs.unlinkSync(files[part]);
             }
@@ -368,7 +368,7 @@ export class Releases {
                 onBytes(c.length);
             });
             res.on('error', reject);
-            res.on('aborted', () => reject(new Error(`download of ${asset.name} broke off`)));
+            res.on('aborted', () => reject(new Error(`the connection was lost during ${asset.name}`)));
             out.on('error', reject);
             out.on('finish', () => resolve());
             token.on(() => {
@@ -380,7 +380,7 @@ export class Releases {
         });
         token.check();
         if (got !== asset.size)
-            throw new Error(`${asset.name}: got ${got} bytes, GitHub says ${asset.size}`);
+            throw new Error(`${asset.name} is ${got} bytes instead of ${asset.size}`);
         fs.renameSync(part, file);
     }
 
@@ -414,7 +414,7 @@ export class Releases {
                 if (token.cancelled)
                     reject(new Cancelled());
                 else if (code !== 0)
-                    reject(new Error(`tar failed (${code}): ${err.trim().split(/\r?\n/).slice(-2).join(' ')}`));
+                    reject(new Error(`tar failed with code ${code}: ${err.trim().split(/\r?\n/).slice(-2).join(' ')}`));
                 else
                     resolve(out);
             });
@@ -426,7 +426,7 @@ export class Releases {
         const listing = (await this.tar(['-tf', archive], token)).split(/\r?\n/);
         const bad = badEntries(listing);
         if (bad.length)
-            throw new Error(`${path.basename(archive)} has entries outside its folder (${bad.slice(0, 3).join(', ')}); not unpacked`);
+            throw new Error(`${path.basename(archive)} has files that would land outside its folder: ${bad.slice(0, 3).join(', ')}`);
         fs.mkdirSync(dir, { recursive: true });
         const args = ['-xf', archive, '-C', dir];
         if (hasTopFolder(listing))

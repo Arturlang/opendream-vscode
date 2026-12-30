@@ -97,7 +97,7 @@ export function programsOf(config: Overrides = {}): paths.Programs {
         return paths.resolve(config.openDreamPath || setting('path'));
     const tag = releases().localTag(version);
     if (!tag)
-        throw new Error(`OpenDream ${version} is not downloaded yet: start a session or run "OpenDream: Download Release".`);
+        throw new Error(`OpenDream ${version} isn't downloaded yet. Run "OpenDream: Download release" first.`);
     return paths.resolve(releases().folder(tag));
 }
 
@@ -128,12 +128,14 @@ export async function ensureRelease(version: string): Promise<LocalRelease & { i
 }
 
 export function showReleaseError(e: unknown): void {
-    const text = e instanceof Cancelled ? 'the download was cancelled; nothing was kept.' : `the download failed: ${(e as Error).message}`;
-    void vscode.window.showErrorMessage(`OpenDream: ${text}`);
+    if (e instanceof Cancelled)
+        void vscode.window.showInformationMessage('The OpenDream download was cancelled.');
+    else
+        void vscode.window.showErrorMessage(`Couldn't download OpenDream: ${(e as Error).message}`);
 }
 
 export function showError(e: unknown): void {
-    void vscode.window.showErrorMessage(`OpenDream: ${(e as Error).message}`);
+    void vscode.window.showErrorMessage((e as Error).message);
 }
 
 export function storageOf(context: vscode.ExtensionContext): string {

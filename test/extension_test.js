@@ -60,7 +60,7 @@ async function main() {
     await request('launch', {});
     await request('setBreakpoints', { source: { path: gameDm }, breakpoints: [{ line: 3 }] });
     await request('configurationDone', {});
-    check('status bar: Hot reload once the world runs', /\$\(flame\) Hot reload$/.test(status()), status());
+    check('status bar: Hot reload on once the world runs', /\$\(flame\) Hot reload on$/.test(status()), status());
 
     // A compile error: marker on its line, "Hot reload failed", no notification, no request
     fs.appendFileSync(gameDm, '\n#test_error\n');
@@ -83,15 +83,15 @@ async function main() {
     check('refused: marker says a reboot is needed', p && p.range.start.line === 4 && !diagsOf(gameDm).some(x => x.severity === 0), p && p.message);
     check('refused: status Reboot needed', /\$\(warning\) Reboot needed/.test(status()), status());
     const m = rec.messages.find(x => x.kind === 'warning');
-    check('refused: notification offers Reboot and Restart', m && m.actions.join(',') === 'Reboot,Restart,Show Problems', m && m.text);
+    check('refused: notification offers Reboot and Restart', m && m.actions.join(',') === 'Reboot,Restart,Show problems', m && m.text);
     await t.until(() => log().some(l => l.command === 'configurationDone' && l.boot === 1) && !/Reboot needed/.test(status()), 10000);
     check('Reboot from the notification: world reboots, session goes on, status back',
-        log().some(l => l.command === 'reboot') && /\$\(flame\) Hot reload$/.test(status()) && !diagsOf(gameDm).length, status());
+        log().some(l => l.command === 'reboot') && /\$\(flame\) Hot reload on$/.test(status()) && !diagsOf(gameDm).length, status());
     check('no preLaunchTask or restart for Reboot', rec.started.length === 0 && rec.stopped.length === 0);
 
     // Skin or client script changed: Reconnect Clients offered and sent
     reply({ applied: true, counts: { interface: 1 }, problems: [] });
-    rec.answers.push('Reconnect Clients');
+    rec.answers.push('Reconnect clients');
     save(path.join(dir, 'game.dm'));
     await t.until(() => log().some(l => l.command === 'reconnectclients'), 10000);
     const info = rec.messages.find(x => x.kind === 'info' && /skin/.test(x.text));
@@ -121,7 +121,7 @@ async function main() {
     rec.answers.push('restart');
     await rec.commands['opendreamDebug.showWorldActions']();
     const pick = rec.messages.find(x => x.kind === 'pick');
-    check('world actions menu', pick && ['Reboot World', 'Restart', 'Reconnect Clients', 'Turn Hot Reload On', 'Stop'].every(s => pick.items.some(i => i.startsWith(s))),
+    check('world actions menu', pick && ['Reboot world', 'Restart', 'Reconnect clients', 'Turn hot reload on', 'Stop'].every(s => pick.items.some(i => i.startsWith(s))),
         pick && pick.items.join(' | '));
     check('Restart: stop and start the same configuration', rec.stopped[0] === session && rec.started[0] && rec.started[0].config.__folder === dir);
 

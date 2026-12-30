@@ -114,7 +114,7 @@ async function main() {
         check('second json written beside the running json', json && fs.existsSync(json) && fs.existsSync(path.join(w.dir, 'game.json')));
         check('states: reading, reloading, idle', w.states.join(',') === 'reading,reloading,idle', w.states.join(','));
         const logged = w.v.events.filter(e => e.event === 'output').map(e => e.body.output).join('');
-        check('reload logged in the Debug Console with counts', /Hot reload 1: applied \(procs 1\)/.test(logged), logged.trim());
+        check('reload logged in the Debug Console with counts', /Reloaded the game \(1 proc changed\)/.test(logged), logged.trim());
         const bps = standinLog(w.dir).filter(l => l.command === 'setBreakpoints');
         check('line breakpoints sent again after the reload', bps.length === 2, `${bps.length} setBreakpoints`);
         check('no pause sent for a reload', !standinLog(w.dir).some(l => l.command === 'pause'));
@@ -312,8 +312,8 @@ async function main() {
         check('no hot reload: later saves send nothing', !w.hr.saved(path.join(dir, 'game.dm')));
         w.hr.setEnabled(true);
         check('no hot reload: cannot be turned on', w.hr.state === 'off');
-        const said = w.v.events.filter(e => e.event === 'output' && /no hot reload/.test(e.body.output));
-        check('no hot reload: said in the Debug Console', said.length >= 1);
+        const said = w.v.events.filter(e => e.event === 'output' && /doesn't support hot reload/.test(e.body.output));
+        check('no hot reload: said in the Debug Console', said.length === 2);
         check('no hot reload: the session goes on', !w.v.session.ended && w.v.session.sock);
         check('stop ends every process', await stopWorld(w));
     }

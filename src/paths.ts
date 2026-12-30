@@ -33,7 +33,7 @@ const LAYOUTS: Layout[] = [
 
 export function resolve(root: string | undefined, platform = process.platform): Programs {
     if (!root)
-        throw new Error('Set "opendreamDebug.path" to an OpenDream build or release folder.');
+        throw new Error('Set opendreamDebug.path to your OpenDream folder, or opendreamDebug.version to a release.');
     const exe = platform === 'win32' ? '.exe' : '';
     const find = (...files: string[]) => files.map(f => path.resolve(root, f + exe)).find(f => fs.existsSync(f)) ?? null;
     for (const l of LAYOUTS) {
@@ -43,7 +43,7 @@ export function resolve(root: string | undefined, platform = process.platform): 
         const source = l.source && fs.existsSync(path.join(root, l.source)) ? path.resolve(root) : null;
         return { server, client: find(...l.clients), compiler: find(l.compiler), source };
     }
-    throw new Error(`No OpenDreamServer${exe} under ${root} (looked in bin/Content.Server, server/ and the folder itself).`);
+    throw new Error(`There's no OpenDream server in ${root}. Check the path in your settings.`);
 }
 
 /** The given .dme (absolute or relative to the folder), else the first one in the folder */
@@ -52,7 +52,7 @@ export function findDme(folder: string, given?: string): string {
         return path.resolve(folder, given);
     const dmes = fs.readdirSync(folder).filter(f => f.toLowerCase().endsWith('.dme')).sort();
     if (!dmes.length)
-        throw new Error(`No .dme in ${folder}; set "dme" in the launch configuration.`);
+        throw new Error(`There's no .dme file in ${folder}. Set opendreamDebug.dme to the one to run.`);
     return path.join(folder, dmes[0]);
 }
 

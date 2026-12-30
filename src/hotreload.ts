@@ -7,8 +7,8 @@ import { Child, killTree, start } from './proc';
 import { OdSession } from './session';
 
 export const STATES = {
-    reading: 'Reading source',
-    idle: 'Hot reload',
+    reading: 'Compiling',
+    idle: 'Hot reload on',
     reloading: 'Reloading',
     reboot: 'Reboot needed',
     rebuild: 'Rebuild needed',
@@ -95,6 +95,17 @@ function removeFile(file: string): void {
     try { fs.unlinkSync(file); } catch { /* not there */ }
 }
 
+// What the server counts in a reload, in the words of the Debug Console
+const COUNTS = [
+    ['procs', 'proc', 'changed'], ['procsAdded', 'proc', 'added'], ['procsRemoved', 'proc', 'removed'],
+    ['types', 'type', 'added'], ['vars', 'var', 'added'], ['defaults', 'default value', 'changed'],
+    ['resources', 'resource', 'changed'], ['interface', 'interface file', 'changed'],
+];
+
+export function countOf(n: number, noun: string): string {
+    return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
 export class HotReload {
     state: HotReloadState = 'idle';
 
@@ -112,7 +123,6 @@ export class HotReload {
     private noOutputOption = false;
     private noVarLocations = false;
     private disposed = false;
-    private reloads = 0;
 
     constructor(private readonly opts: HotReloadOptions, private readonly host: HotReloadHost) {
         this.dir = path.dirname(opts.dme);
@@ -135,7 +145,7 @@ export class HotReload {
         if (on === this.enabled)
             return;
         if (on && this.unsupported) {
-            this.host.console('This OpenDream version has no hot reload.');
+            this.host.console("This version of OpenDream doesn't support hot reload.");
             return;
         }
         if (!on)
@@ -181,8 +191,7 @@ export class HotReload {
                 return;
             this.opts.onDiagnostics?.({ compile: res.diagnostics });
             if (res.status !== 'ok') {
-                const errors = res.diagnostics.filter(d => d.severity === 'error').length;
-                this.host.console(`Hot reload: the compile failed (${errors} errors); nothing was sent to the world.`);
+                this.host.console("The game didn't compile, so nothing was reloaded. Check the Problems panel.");
                 this.setState('failed');
                 this.opts.onResult?.({ kind: 'compileFailed' });
                 return;
@@ -204,7 +213,7 @@ export class HotReload {
         if (!reply.success && /Unknown request/i.test(reply.message || '')) {
             // An older OpenDream; F5 and breakpoints still work there
             this.unsupported = true;
-            this.host.console('This OpenDream version has no hot reload: hot reload is off for this session.');
+            this.host.console("This version of OpenDream doesn't support hot reload.");
             this.setState('off');
             this.opts.onResult?.({ kind: 'unsupported' });
             return;
@@ -220,7 +229,6 @@ export class HotReload {
     }
 
     private finish(body: any): void {
-        this.reloads++;
         const counts: Record<string, number> = body.counts || {};
         const problems = (body.problems || []).map((p: Partial<ReloadProblem>): ReloadProblem => ({
             file: p.file || '',
@@ -245,16 +253,20 @@ export class HotReload {
     }
 
     private logResult(applied: boolean, counts: Record<string, number>, problems: ReloadProblem[], needs: string): void {
-        const text = Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ');
         if (applied) {
-            this.host.console(`Hot reload ${this.reloads}: applied (${text || 'no changes'}).`);
+            const changes = COUNTS.filter(([key]) => counts[key])
+                .map(([key, noun, verb]) => `${countOf(counts[key], noun)} ${verb}`).join(', ');
+            this.host.console(changes ? `Reloaded the game (${changes}).` : 'Reloaded the game. Nothing changed.');
             return;
         }
-        this.host.console(`Hot reload ${this.reloads}: not applied, needs a ${needs} (${text || 'no counts'}):`);
+        if (needs === 'rebuild')
+            this.host.console("The changes weren't reloaded. Rebuild OpenDream and restart the game.");
+        else
+            this.host.console("The changes weren't reloaded. Reboot the world to get them.");
         for (const p of problems) {
             const line = p.line ? `:${p.line}` : '';
             const where = p.file ? `${p.file}${line}: ` : '';
-            this.host.console(`  ${where}${p.message} [${p.needs}]`);
+            this.host.console(`  ${where}${p.message} (needs a ${p.needs})`);
         }
     }
 
@@ -268,12 +280,12 @@ export class HotReload {
             }
             const unknown = (option: string) => code !== 0 && lines.some(l => l.includes(`Unknown arg '${option}'`));
             if (!this.noVarLocations && unknown('var-locations')) {
-                this.host.log('[hot reload] this DMCompiler has no --var-locations: var problems come with no line');
+                this.host.log("[hot reload] this DMCompiler doesn't have --var-locations, so problems with vars have no line");
                 this.noVarLocations = true;
                 continue;
             }
             if (!this.noOutputOption && unknown('output')) {
-                this.host.log('[hot reload] this DMCompiler has no --output: using a wrapper .dme');
+                this.host.log("[hot reload] this DMCompiler doesn't have --output, using a wrapper .dme instead");
                 this.noOutputOption = true;
                 continue;
             }

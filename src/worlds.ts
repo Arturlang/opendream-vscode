@@ -1,7 +1,9 @@
 // The running worlds of this window: hot reload, its status bar item, Problems markers and the world actions
 import * as vscode from 'vscode';
 import { OdDebugConfig, setting, testPrograms } from './config';
-import { CompileDiagnostic, forSession, HotReload, HotReloadState, ReloadProblem, ReloadResult, RESOURCE, STATES } from './hotreload';
+import {
+    CompileDiagnostic, countOf, forSession, HotReload, HotReloadState, ReloadProblem, ReloadResult, RESOURCE, STATES,
+} from './hotreload';
 import { Programs } from './paths';
 import { releaseName } from './release';
 import { OdSession } from './session';
@@ -18,8 +20,8 @@ interface ActionPick extends vscode.QuickPickItem {
 
 const REBOOT: ActionButton = { action: 'reboot', title: 'Reboot' };
 const RESTART: ActionButton = { action: 'restart', title: 'Restart' };
-const RECONNECT: ActionButton = { action: 'reconnect', title: 'Reconnect Clients' };
-const SHOW_PROBLEMS: ActionButton = { action: 'showProblems', title: 'Show Problems' };
+const RECONNECT: ActionButton = { action: 'reconnect', title: 'Reconnect clients' };
+const SHOW_PROBLEMS: ActionButton = { action: 'showProblems', title: 'Show problems' };
 
 const STATE_ICONS: Record<HotReloadState, string> = {
     reading: '$(sync~spin)', idle: '$(flame)', reloading: '$(sync~spin)', reboot: '$(warning)',
@@ -86,7 +88,7 @@ export class Worlds implements vscode.Disposable {
 
     private startHotReload(w: World): void {
         if (!w.programs.compiler) {
-            w.od.output('Hot reload is off: DMCompiler was not found next to the server.', 'important');
+            w.od.output("Hot reload is off because there's no DMCompiler next to the server.", 'important');
             return;
         }
         w.hr = forSession(w.od, {
@@ -125,8 +127,7 @@ export class Worlds implements vscode.Disposable {
         const state = w.hr ? w.hr.state : 'off';
         this.item.text = `${STATE_ICONS[state]} ${STATES[state]}`;
         const rel = w.config.__odRelease;
-        const running = rel ? releaseName(rel) : 'OpenDream';
-        this.item.tooltip = `${running}: world actions`;
+        this.item.tooltip = `Running on ${rel ? releaseName(rel) : 'OpenDream'}. Click for world actions.`;
         this.item.show();
     }
 
@@ -148,7 +149,7 @@ export class Worlds implements vscode.Disposable {
             }
             for (const p of w.problems) {
                 const line = Math.max(0, p.line - 1);
-                put(p.file || w.dme, new vscode.Range(line, 0, line, 1000), `${p.message} (hot reload: needs a ${p.needs})`,
+                put(p.file || w.dme, new vscode.Range(line, 0, line, 1000), `${p.message} (needs a ${p.needs})`,
                     p.needs === 'rebuild', 'OpenDream hot reload');
             }
         }
@@ -163,21 +164,21 @@ export class Worlds implements vscode.Disposable {
             case 'compileFailed':
                 return;  // the status bar and the Problems panel show it
             case 'unsupported':
-                void vscode.window.showInformationMessage('OpenDream: this OpenDream version has no hot reload. F5 and breakpoints work as before.');
+                void vscode.window.showInformationMessage("This version of OpenDream doesn't support hot reload. Debugging still works.");
                 return;
             case 'failed':
                 if (rebuild)
-                    void this.ask(w, vscode.window.showErrorMessage(`OpenDream hot reload failed: ${r.error}`, RESTART, SHOW_PROBLEMS));
+                    void this.ask(w, vscode.window.showErrorMessage(`Hot reload failed: ${r.error}`, RESTART, SHOW_PROBLEMS));
                 return;
         }
         if (r.problems.length && rebuild) {
             if (r.problems.some(p => p.needs === 'rebuild'))
-                void this.ask(w, vscode.window.showErrorMessage(`OpenDream: ${r.problems.length} change(s) need a rebuild and restart.`, RESTART, SHOW_PROBLEMS));
+                void this.ask(w, vscode.window.showErrorMessage('Rebuild OpenDream and restart the game to get these changes.', RESTART, SHOW_PROBLEMS));
             else
-                void this.ask(w, vscode.window.showWarningMessage(`OpenDream: ${r.problems.length} change(s) need a world reboot.`, REBOOT, RESTART, SHOW_PROBLEMS));
+                void this.ask(w, vscode.window.showWarningMessage('Reboot the world to get these changes.', REBOOT, RESTART, SHOW_PROBLEMS));
         }
         if (r.counts.interface && reconnect)
-            void this.ask(w, vscode.window.showInformationMessage('OpenDream: the skin or client script changed.', RECONNECT));
+            void this.ask(w, vscode.window.showInformationMessage('The skin or client script changed. Clients get it when they reconnect.', RECONNECT));
     }
 
     private async ask(w: World, shown: Thenable<ActionButton | undefined>): Promise<void> {
@@ -191,15 +192,15 @@ export class Worlds implements vscode.Disposable {
             case 'reboot': {
                 const r = await w.od.serverRequest('reboot');
                 if (!r.success)
-                    void vscode.window.showErrorMessage(`OpenDream: reboot failed: ${r.message}`);
+                    void vscode.window.showErrorMessage(`Couldn't reboot the world: ${r.message}`);
                 break;
             }
             case 'reconnect': {
                 const r = await w.od.serverRequest('reconnectclients');
                 if (r.success)
-                    w.od.output(`Reconnect: ${r.body?.clients || 0} client(s) told to join again.`);
+                    w.od.output(`Reconnecting ${countOf(r.body?.clients || 0, 'client')}.`);
                 else
-                    void vscode.window.showErrorMessage(`OpenDream: reconnect failed: ${r.message}`);
+                    void vscode.window.showErrorMessage(`Couldn't reconnect the clients: ${r.message}`);
                 break;
             }
             case 'restart': {
@@ -224,7 +225,7 @@ export class Worlds implements vscode.Disposable {
         if (w.hr) {
             w.hr.setEnabled(!w.hr.enabled);
         } else if (w.od.cfg.noDebug && !w.od.internal) {
-            void vscode.window.showInformationMessage('OpenDream: this world was started with hot reload off and no debugger; restart it to use hot reload.');
+            void vscode.window.showInformationMessage('Hot reload is off for this launch configuration. Set hotReload to true in launch.json and start the game again.');
             return;
         } else {
             this.startHotReload(w);
@@ -238,25 +239,25 @@ export class Worlds implements vscode.Disposable {
         if (w)
             await this.run(w, action);
         else
-            void vscode.window.showInformationMessage('OpenDream: no world is running.');
+            void vscode.window.showInformationMessage('No world is running.');
     }
 
     async showActions(): Promise<void> {
         const w = this.current();
         if (!w) {
-            void vscode.window.showInformationMessage('OpenDream: no world is running.');
+            void vscode.window.showInformationMessage('No world is running.');
             return;
         }
         const items: ActionPick[] = [
-            { action: 'reboot', label: 'Reboot World (world.Reboot(), no compile)' },
-            { action: 'restart', label: 'Restart (compile and start again)' },
-            { action: 'reconnect', label: 'Reconnect Clients' },
-            { action: 'toggleHotReload', label: w.hr?.enabled ? 'Turn Hot Reload Off' : 'Turn Hot Reload On' },
+            { action: 'reboot', label: 'Reboot world', description: 'Calls world.Reboot() without compiling' },
+            { action: 'restart', label: 'Restart', description: 'Compiles the game and starts it again' },
+            { action: 'reconnect', label: 'Reconnect clients' },
+            { action: 'toggleHotReload', label: w.hr?.enabled ? 'Turn hot reload off' : 'Turn hot reload on' },
             { action: 'stop', label: 'Stop' },
         ];
         if (w.compile.length || w.problems.length)
-            items.push({ action: 'showProblems', label: 'Show Problems' });
-        const pick = await vscode.window.showQuickPick(items, { placeHolder: 'OpenDream world' });
+            items.push({ action: 'showProblems', label: 'Show problems' });
+        const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Pick an action for the running world' });
         if (pick)
             await this.run(w, pick.action);
     }

@@ -12,7 +12,7 @@ import { OdSession } from './session';
 import { buildEngine, compile, TaskProvider } from './tasks';
 import { Worlds } from './worlds';
 
-const LAUNCH = { type: TYPE, request: 'launch', name: 'OpenDream: compile and run' };
+const LAUNCH = { type: TYPE, request: 'launch', name: 'Compile and run (OpenDream)' };
 
 let worlds: Worlds | undefined;
 
@@ -54,7 +54,7 @@ class ConfigProvider implements vscode.DebugConfigurationProvider {
             programsOf(config);
             dmeOf(config);
             if (config.compile !== false && !await compile(config))
-                throw new Error('compile failed; see the Problems panel.');
+                throw new Error("The game didn't compile. Check the Problems panel.");
         } catch (e) {
             showError(e);
             return undefined;
@@ -92,7 +92,7 @@ class AdapterFactory implements vscode.DebugAdapterDescriptorFactory {
         if (rel)
             od.output(`Running ${releaseName(rel)}.`);
         else
-            od.output(`OpenDream server ${programs.server}.`);
+            od.output(`Running ${programs.server}.`);
         return new vscode.DebugAdapterInlineImplementation({
             onDidSendMessage: messages.event,
             handleMessage: msg => od.handle(msg as DapMessage),
@@ -111,7 +111,7 @@ function startSession(noDebug: boolean): Thenable<boolean> {
 async function compileCommand(): Promise<void> {
     try {
         const ok = await compile();
-        vscode.window.setStatusBarMessage(ok ? 'OpenDream: compiled' : 'OpenDream: compile failed', 5000);
+        vscode.window.setStatusBarMessage(ok ? 'Compiled the game' : "The game didn't compile", 5000);
     } catch (e) {
         showError(e);
     }
@@ -140,22 +140,22 @@ async function deleteReleasesCommand(running: Worlds): Promise<void> {
     const r = releases();
     const have = r.list();
     if (!have.length) {
-        void vscode.window.showInformationMessage('OpenDream: no release is downloaded.');
+        void vscode.window.showInformationMessage('No OpenDream releases are downloaded.');
         return;
     }
     const picks = await vscode.window.showQuickPick(have.map(h => ({
-        label: h.tag, description: h.commit, detail: `${h.folder}, downloaded ${h.downloaded}`, tag: h.tag,
-    })), { canPickMany: true, placeHolder: 'Downloaded OpenDream releases: pick the ones to delete' });
+        label: h.tag, description: h.commit, detail: `Downloaded ${new Date(h.downloaded).toLocaleString()} to ${h.folder}`, tag: h.tag,
+    })), { canPickMany: true, placeHolder: 'Pick the releases to delete' });
     const inUse = running.tagsInUse();
     for (const { tag } of picks || []) {
         if (inUse.has(tag)) {
-            void vscode.window.showWarningMessage(`OpenDream ${tag} is running; stop it first.`);
+            void vscode.window.showWarningMessage(`OpenDream ${tag} is running. Stop it first.`);
             continue;
         }
         try {
             r.remove(tag);
         } catch (e) {
-            void vscode.window.showErrorMessage(`OpenDream: cannot delete ${tag}: ${(e as Error).message}`);
+            void vscode.window.showErrorMessage(`Couldn't delete OpenDream ${tag}: ${(e as Error).message}`);
         }
     }
 }
@@ -194,8 +194,8 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.debug.registerDebugConfigurationProvider(TYPE, new ConfigProvider(), vscode.DebugConfigurationProviderTriggerKind.Dynamic),
         vscode.debug.registerDebugAdapterDescriptorFactory(TYPE, new AdapterFactory(running, log)),
         vscode.tasks.registerTaskProvider(TYPE, new TaskProvider(log)),
-        statusButton('opendreamDebug.compile', '$(gear) OD compile', 'OpenDream: compile the .dme'),
-        statusButton('opendreamDebug.run', '$(play) OD run', 'OpenDream: run without debugging (Ctrl+F5)'),
+        statusButton('opendreamDebug.compile', '$(gear) OD compile', 'Compile the game with OpenDream'),
+        statusButton('opendreamDebug.run', '$(play) OD run', 'Run the game on OpenDream without debugging'),
     );
 }
 

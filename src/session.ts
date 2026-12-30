@@ -76,7 +76,7 @@ export class OdSession extends EventEmitter {
     private connects = 0;
     private stopping = false;
     private exitCode = 0;
-    private readonly pending: DapMessage[] = [];  // messages from before the server connected
+    private readonly pending: DapMessage[] = [];  // waiting for the server to connect
     private readonly timers: NodeJS.Timeout[] = [];
     private reconnectTimer: NodeJS.Timeout | undefined;
 
@@ -223,12 +223,12 @@ export class OdSession extends EventEmitter {
     /** A request of the extension itself, like hotreload or reboot. It waits through a reboot for the new server. */
     serverRequest(command: string, args: object = {}, ms = 120000): Promise<Reply> {
         if (this.ended || this.cfg.noDebug && !this.internal)
-            return Promise.resolve({ success: false, message: 'no debugger connection to the server' });
+            return Promise.resolve({ success: false, message: "the server isn't connected" });
         return new Promise(resolve => {
             const seq = this.ownSeq++;
             const timer = setTimeout(() => {
                 this.own.delete(seq);
-                resolve({ success: false, message: `no answer to ${command} within ${ms / 1000} s` });
+                resolve({ success: false, message: `the server didn't answer within ${ms / 1000} seconds` });
             }, ms);
             this.own.set(seq, r => {
                 clearTimeout(timer);
@@ -244,7 +244,7 @@ export class OdSession extends EventEmitter {
             const seq = this.ownSeq++;
             this.own.set(seq, r => {
                 if (!r.success)
-                    this.log(`[hot reload] setBreakpoints again failed: ${r.message}`);
+                    this.log(`[hot reload] Couldn't set the breakpoints again: ${r.message}`);
             });
             this.toServer({ seq, type: 'request', command: req.command, arguments: req.arguments });
         }
@@ -301,7 +301,7 @@ export class OdSession extends EventEmitter {
             if (this.replayed.size === 0)
                 this.replaying = false;
             if (!msg.success)
-                this.output(`After world.Reboot(): ${msg.command} failed: ${msg.message}`, 'important');
+                this.output(`Couldn't send ${msg.command} to the rebooted world: ${msg.message}`, 'important');
             return;
         }
         if (msg.command === 'initialize' && msg.success) {
@@ -333,7 +333,7 @@ export class OdSession extends EventEmitter {
                 try {
                     this.fromServer(JSON.parse(body));
                 } catch (e) {
-                    this.log(`[adapter] bad message: ${(e as Error).message}`);
+                    this.log(`[adapter] Couldn't read a message from the server: ${(e as Error).message}`);
                 }
             }
         });
@@ -359,11 +359,11 @@ export class OdSession extends EventEmitter {
         // Open for the whole session, as the server of a rebooted world connects to the same port
         const listener = net.createServer(sock => this.serverConnected(sock));
         this.listener = listener;
-        listener.on('error', e => this.fail(`Debugger port: ${e.message}`));
+        listener.on('error', e => this.fail(`Couldn't open a port for the debugger: ${e.message}`));
         listener.listen(0, '127.0.0.1', () => this.spawnServer((listener.address() as net.AddressInfo).port));
         this.timers.push(setTimeout(() => {
             if (!this.connects)
-                this.fail('The server did not connect to the debugger within 120 s; see the OpenDream output.');
+                this.fail("The server didn't connect to the debugger within 2 minutes. Check the OpenDream output.");
         }, CONNECT_TIMEOUT));
     }
 
@@ -392,11 +392,11 @@ export class OdSession extends EventEmitter {
             return;
         }
         // The server's host process lives on through a world.Reboot(). A crash ends it, and that ends the session.
-        this.output('The server closed the debugger connection (world.Reboot()?): waiting for the new world.');
+        this.log('[session] the server closed the debugger connection, waiting for it to come back');
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = setTimeout(() => {
             if (!this.sock)
-                this.fail('The server did not connect to the debugger again within 120 s; see the OpenDream output.');
+                this.fail("The server didn't come back within 2 minutes. Check the OpenDream output.");
         }, CONNECT_TIMEOUT);
         this.timers.push(this.reconnectTimer);
     }
@@ -414,8 +414,8 @@ export class OdSession extends EventEmitter {
             const args = req === launch ? { ...req.arguments, stopOnEntry: false } : req.arguments;
             this.toServer({ seq, type: 'request', command: req.command, arguments: args });
         }
-        this.log(`[session] world.Reboot(): the new server connected (connection ${this.connects}); setup sent again`);
-        this.output('The world rebooted: the debugger is connected to the new world.');
+        this.log(`[session] the rebooted world connected, sending the breakpoints and settings again`);
+        this.output('The world rebooted.');
     }
 
     /** Start a program. If that fails, at once or later, the session ends. */
@@ -485,7 +485,7 @@ export class OdSession extends EventEmitter {
         const gone = () => {
             client.exited = true;
             if (this.cfg.endWhenClientsClose && !this.ended && this.clients.every(c => c.exited))
-                this.stopFromHere('the game window was closed');
+                this.stopFromHere('every game window was closed');
         };
         proc.on('exit', code => {
             this.guard.remove(proc.pid);
