@@ -312,7 +312,7 @@ async function main() {
         check('no hot reload: later saves send nothing', !w.hr.saved(path.join(dir, 'game.dm')));
         w.hr.setEnabled(true);
         check('no hot reload: cannot be turned on', w.hr.state === 'off');
-        const said = w.v.events.filter(e => e.event === 'output' && /doesn't support hot reload/.test(e.body.output));
+        const said = w.v.events.filter(e => e.event === 'output' && /Hot reload needs OpenDream/.test(e.body.output));
         check('no hot reload: said in the Debug Console', said.length === 2);
         check('no hot reload: the session goes on', !w.v.session.ended && w.v.session.sock);
         check('stop ends every process', await stopWorld(w));

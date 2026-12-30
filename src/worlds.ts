@@ -163,7 +163,7 @@ export class Worlds implements vscode.Disposable {
             case 'compileFailed':
                 return;  // the status bar and the Problems panel show it
             case 'unsupported':
-                void vscode.window.showInformationMessage("This version of OpenDream doesn't support hot reload. Debugging still works.");
+                void vscode.window.showInformationMessage("Hot reload needs OpenDream v0.9.0 or newer.");
                 return;
             case 'failed':
                 if (rebuild)

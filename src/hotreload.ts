@@ -142,7 +142,7 @@ export class HotReload {
         if (on === this.enabled)
             return;
         if (on && this.unsupported) {
-            this.host.console("This version of OpenDream doesn't support hot reload.");
+            this.host.console("Hot reload needs OpenDream v0.9.0 or newer.");
             return;
         }
         if (!on)
@@ -209,7 +209,7 @@ export class HotReload {
             return;
         if (!reply.success && /Unknown request/i.test(reply.message || '')) {
             this.unsupported = true;
-            this.host.console("This version of OpenDream doesn't support hot reload.");
+            this.host.console("Hot reload needs OpenDream v0.9.0 or newer.");
             this.setState('off');
             this.opts.onResult?.({ kind: 'unsupported' });
             return;

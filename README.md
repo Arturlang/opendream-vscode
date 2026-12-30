@@ -83,7 +83,7 @@ sounds, and also with Ctrl+F5.
 The status bar shows whether hot reload is on and what it's doing. Click it to reboot, restart, reconnect the clients or
 turn hot reload off. To turn it off for good, set `"hotReload": false` in your launch configuration.
 
-Older versions of OpenDream don't have hot reload. Everything else still works with them.
+Hot reload needs OpenDream v0.9.0 or newer.
 
 ## Commands
 
