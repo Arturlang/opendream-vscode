@@ -37,7 +37,7 @@ export interface OdDebugConfig extends vscode.DebugConfiguration {
     noDebug?: boolean;
     __folder?: string;
     __odRoot?: string;
-    __odRelease?: { tag: string; commit: string };
+    __odRelease?: { tag: string; commit?: string };
     __serverExe?: string;
     __serverPrefix?: string[];
     __compilerExe?: string;

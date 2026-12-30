@@ -6,6 +6,7 @@ import {
 } from './config';
 import { DapMessage } from './dap';
 import { jsonOf } from './paths';
+import { releaseName } from './release';
 import { OdSession } from './session';
 import { buildEngine, compile, TaskProvider } from './tasks';
 import { Worlds } from './worlds';
@@ -85,7 +86,7 @@ class AdapterFactory implements vscode.DebugAdapterDescriptorFactory {
         this.running.add(session, od, programs, dme);
         const rel = config.__odRelease;
         if (rel)
-            od.output(`OpenDream ${rel.tag} (build ${rel.commit}), downloaded release.`);
+            od.output(`Running ${releaseName(rel)}.`);
         else
             od.output(`OpenDream server ${programs.server}.`);
         return new vscode.DebugAdapterInlineImplementation({
@@ -116,7 +117,7 @@ async function downloadCommand(): Promise<void> {
     let version: string | undefined = versionOf();
     if (!version) {
         version = await vscode.window.showInputBox({
-            prompt: 'OpenDream release to download: a tag (good-...) or latest', value: 'latest',
+            prompt: 'Release to download, like v0.12.0 or latest', value: 'latest',
         });
         version = version?.trim();
         if (!version)
@@ -124,8 +125,8 @@ async function downloadCommand(): Promise<void> {
     }
     try {
         const rel = await ensureRelease(version);
-        const how = rel.isNew ? 'downloaded' : 'already downloaded';
-        void vscode.window.showInformationMessage(`OpenDream ${rel.tag} (${rel.commit}) ${how}.`);
+        const text = rel.isNew ? `Downloaded ${releaseName(rel)}.` : `${releaseName(rel)} is already downloaded.`;
+        void vscode.window.showInformationMessage(text);
     } catch (e) {
         showReleaseError(e);
     }
@@ -139,7 +140,7 @@ async function deleteReleasesCommand(running: Worlds): Promise<void> {
         return;
     }
     const picks = await vscode.window.showQuickPick(have.map(h => ({
-        label: h.tag, description: `build ${h.commit}`, detail: `${h.folder}, downloaded ${h.downloaded}`, tag: h.tag,
+        label: h.tag, description: h.commit, detail: `${h.folder}, downloaded ${h.downloaded}`, tag: h.tag,
     })), { canPickMany: true, placeHolder: 'Downloaded OpenDream releases: pick the ones to delete' });
     const inUse = running.tagsInUse();
     for (const { tag } of picks || []) {

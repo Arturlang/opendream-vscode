@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { OdDebugConfig, setting } from './config';
 import { CompileDiagnostic, forSession, HotReload, HotReloadState, ReloadProblem, ReloadResult, RESOURCE, STATES } from './hotreload';
 import { Programs } from './paths';
+import { releaseName } from './release';
 import { OdSession } from './session';
 
 type ActionId = 'reboot' | 'restart' | 'reconnect' | 'toggleHotReload' | 'stop' | 'showProblems';
@@ -124,7 +125,7 @@ export class Worlds implements vscode.Disposable {
         const state = w.hr ? w.hr.state : 'off';
         this.item.text = `${STATE_ICONS[state]} ${STATES[state]}`;
         const rel = w.config.__odRelease;
-        const running = rel ? `OpenDream ${rel.tag} (${rel.commit})` : 'OpenDream';
+        const running = rel ? releaseName(rel) : 'OpenDream';
         this.item.tooltip = `${running}: world actions`;
         this.item.show();
     }

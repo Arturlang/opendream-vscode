@@ -1,6 +1,6 @@
 'use strict';
 // Stand-in for GitHub's release API and asset download on 127.0.0.1, for test/release_test.js.
-// releases: { tag: { assets: { name: Buffer }, sizeLie: { name: n } } }; newest first by tag order given.
+// releases: { tag: { assets: { name: Buffer }, sizeLie: { name: n } } }, listed in that order. opts.latest: the tag marked latest.
 // Asset links answer 302 to /assets/..., as github.com redirects to its asset host. slowAssets: chunks with pauses.
 const http = require('http');
 
@@ -21,7 +21,9 @@ function start(releases, opts = {}) {
             })),
         });
         let m;
-        if (req.url.startsWith(`/repos/${opts.repo}/releases?`)) {
+        if (req.url === `/repos/${opts.repo}/releases/latest`) {
+            json(200, release(opts.latest));
+        } else if (req.url.startsWith(`/repos/${opts.repo}/releases?`)) {
             json(200, Object.keys(releases).map(release));
         } else if ((m = new RegExp(`^/repos/${opts.repo}/releases/tags/([^/?]+)$`).exec(req.url))) {
             const tag = decodeURIComponent(m[1]);

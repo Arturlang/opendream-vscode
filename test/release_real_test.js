@@ -2,7 +2,7 @@
 // One real download of an OpenDream release from GitHub, then a session from the unpacked folder: compile with
 // its DMCompiler, F5 with a breakpoint, stop. Server only (an older client may not open in the background).
 // Downloads once: a second run finds the tag in --storage and makes no request.
-//   node test/release_real_test.js --storage <dir> [--tag good-2026-12-18-3] [--scratch <dir>]
+//   node test/release_real_test.js --storage <dir> [--tag v0.12.0] [--scratch <dir>]
 const fs = require('fs');
 const path = require('path');
 const t = require('./common');
@@ -11,7 +11,7 @@ const paths = require('../out/paths');
 const { forSession } = require('../out/hotreload');
 
 const storage = t.option('--storage');
-const tag = t.option('--tag') || 'good-2026-12-18-3';
+const tag = t.option('--tag') || 'v0.12.0';
 const scratch = t.scratchDir('release-real');
 const { check, finish } = t.makeChecker();
 

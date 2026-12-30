@@ -2,8 +2,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-const exe = process.platform === 'win32' ? '.exe' : '';
-
 export interface Programs {
     server: string;
     client: string | null;
@@ -12,28 +10,38 @@ export interface Programs {
     source: string | null;
 }
 
-const LAYOUTS: { server: string; client: string; compiler: string; source?: string }[] = [
+interface Layout {
+    server: string;
+    clients: string[];
+    compiler: string;
+    source?: string;
+}
+
+const LAYOUTS: Layout[] = [
     // Built checkout
-    { server: 'bin/Content.Server/OpenDreamServer', client: 'bin/Content.Client/OpenDreamClient', compiler: 'bin/DMCompiler/DMCompiler', source: 'OpenDream.slnx' },
-    // Release with server/ and client/ side by side
-    { server: 'server/OpenDreamServer', client: 'client/OpenDreamClient', compiler: 'server/DMCompiler' },
+    { server: 'bin/Content.Server/OpenDreamServer', clients: ['bin/Content.Client/OpenDreamClient'], compiler: 'bin/DMCompiler/DMCompiler', source: 'OpenDream.slnx' },
+    // Release with server/ and client/ side by side. The Linux client has its program in bin/ only.
+    { server: 'server/OpenDreamServer', clients: ['client/OpenDreamClient', 'client/bin/Content.Client/OpenDreamClient'], compiler: 'server/DMCompiler' },
+    // Linux archives unpacked by hand
+    { server: 'server-linux/OpenDreamServer', clients: ['client-linux/bin/Content.Client/OpenDreamClient'], compiler: 'server-linux/DMCompiler' },
     // The server folder of a release
-    { server: 'OpenDreamServer', client: '../client/OpenDreamClient', compiler: 'DMCompiler' },
+    {
+        server: 'OpenDreamServer', compiler: 'DMCompiler',
+        clients: ['../client/OpenDreamClient', '../client/bin/Content.Client/OpenDreamClient', '../client-linux/bin/Content.Client/OpenDreamClient'],
+    },
 ];
 
-export function resolve(root: string | undefined): Programs {
+export function resolve(root: string | undefined, platform = process.platform): Programs {
     if (!root)
         throw new Error('Set "opendreamDebug.path" to an OpenDream build or release folder.');
-    const find = (file: string) => {
-        const full = path.resolve(root, file + exe);
-        return fs.existsSync(full) ? full : null;
-    };
+    const exe = platform === 'win32' ? '.exe' : '';
+    const find = (...files: string[]) => files.map(f => path.resolve(root, f + exe)).find(f => fs.existsSync(f)) ?? null;
     for (const l of LAYOUTS) {
         const server = find(l.server);
         if (!server)
             continue;
         const source = l.source && fs.existsSync(path.join(root, l.source)) ? path.resolve(root) : null;
-        return { server, client: find(l.client), compiler: find(l.compiler), source };
+        return { server, client: find(...l.clients), compiler: find(l.compiler), source };
     }
     throw new Error(`No OpenDreamServer${exe} under ${root} (looked in bin/Content.Server, server/ and the folder itself).`);
 }

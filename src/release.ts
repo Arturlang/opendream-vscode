@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
 import * as path from 'path';
+import * as paths from './paths';
 
 export const USER_AGENT = 'opendream-vscode-extension';
 
@@ -22,13 +23,13 @@ interface Asset {
 
 interface GithubRelease {
     tag_name: string;
-    draft?: boolean;
     assets?: Asset[];
 }
 
 export interface LocalRelease {
     tag: string;
-    commit: string;
+    /** Missing for releases that name their archives after the tag */
+    commit?: string;
     folder: string;
     /** When it was downloaded, as an ISO date */
     downloaded: string;
@@ -44,6 +45,10 @@ export interface ReleaseOptions {
 
 /** fraction is missing when the length of a step isn't known */
 export type Progress = (message: string, fraction?: number) => void;
+
+export function releaseName(r: { tag: string; commit?: string }): string {
+    return r.commit ? `OpenDream ${r.tag} (${r.commit})` : `OpenDream ${r.tag}`;
+}
 
 const DEFAULT_ENDPOINT: Endpoint = {
     api: 'https://api.github.com',
@@ -148,9 +153,28 @@ async function getJson(url: string, token: CancelToken): Promise<any> {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-/** good-2026-12-18-10 after good-2026-12-18-9 */
+/** Archive names per platform, with the commit or tag they were built from */
+const ARCHIVES: Partial<Record<NodeJS.Platform, { os: string; server: RegExp; client: RegExp }>> = {
+    win32: {
+        os: 'Windows',
+        server: /^OpenDream-server-(?:windows-)?([0-9a-f]+|v[\d.]+)\.zip$/i,
+        client: /^OpenDream-client-(?:windows-)?([0-9a-f]+|v[\d.]+)\.zip$/i,
+    },
+    linux: {
+        os: 'Linux',
+        server: /^OpenDream-server-linux-([0-9a-f]+|v[\d.]+)\.tar\.gz$/i,
+        client: /^OpenDream-client-linux-([0-9a-f]+|v[\d.]+)\.tar\.gz$/i,
+    },
+};
+
+/** Sorts by version: v0.9.0, v0.10.0-rc1, v0.10.0. Tags that aren't versions come first. */
 export function compareTags(a: string, b: string): number {
-    return a.localeCompare(b, 'en', { numeric: true });
+    const [va, vb] = [a, b].map(t => /^v?(\d+\.\d+\.\d+)(-.+)?$/.exec(t));
+    const compare = (x: string, y: string) => x.localeCompare(y, 'en', { numeric: true });
+    if (!va || !vb)
+        return Number(!!va) - Number(!!vb) || compare(a, b);
+    // A prerelease comes before its release
+    return compare(va[1], vb[1]) || Number(!va[2]) - Number(!vb[2]) || compare(a, b);
 }
 
 /** Archive entries that would land outside the folder */
@@ -167,7 +191,13 @@ export function badEntries(listing: string[]): string[] {
     return bad;
 }
 
-/** Delete a folder; a file still closing (a destroyed stream, a killed tar) gets a few more tries */
+/** True when every entry is in one folder, as in the Linux archives */
+function hasTopFolder(listing: string[]): boolean {
+    const names = listing.map(l => l.trim()).filter(Boolean);
+    return new Set(names.map(n => n.split('/')[0])).size === 1 && names.every(n => n.includes('/'));
+}
+
+/** Delete a folder. A file that's still closing gets a few more tries. */
 async function removeWhenFree(dir: string): Promise<void> {
     for (let i = 0; i < 20; i++) {
         try {
@@ -179,8 +209,8 @@ async function removeWhenFree(dir: string): Promise<void> {
     }
 }
 
-// GitHub is asked for the latest release once per VS Code session
-let latestThisSession: string | null = null;
+// The latest release by repository. GitHub is asked once per VS Code session.
+const latestThisSession = new Map<string, string>();
 
 export class Releases {
     readonly storage: string;
@@ -197,7 +227,7 @@ export class Releases {
 
     /** For tests: forget the latest release GitHub named */
     static resetSession(): void {
-        latestThisSession = null;
+        latestThisSession.clear();
     }
 
     folder(tag: string): string {
@@ -233,42 +263,39 @@ export class Releases {
 
     /** Why this computer can't use the releases, or null */
     unsupported(): string | null {
-        if (this.platform === 'win32')
+        if (ARCHIVES[this.platform])
             return null;
-        return `OpenDream releases have a Windows server only (no ${this.platform} server archive). Set "opendreamDebug.path" to an OpenDream build instead.`;
+        return 'OpenDream releases are only for Windows and Linux. Set opendreamDebug.path to your own build instead.';
     }
 
     /** The downloaded tag a version stands for, without asking GitHub */
     localTag(version: string): string | null {
         if (version !== 'latest')
             return this.local(version) ? version : null;
-        if (latestThisSession && this.local(latestThisSession))
-            return latestThisSession;
-        const all = this.list();
-        return all.length ? all[0].tag : null;
+        const latest = latestThisSession.get(this.repo);
+        if (latest && this.local(latest))
+            return latest;
+        return this.list()[0]?.tag ?? null;
     }
 
     /** The tag of a version. Without GitHub, latest is the newest downloaded one. */
     private async resolveTag(version: string, token: CancelToken): Promise<string> {
         if (version !== 'latest')
             return version;
-        if (latestThisSession)
-            return latestThisSession;
+        const known = latestThisSession.get(this.repo);
+        if (known)
+            return known;
         try {
-            const list: GithubRelease[] = await getJson(`${endpoint.api}/repos/${this.repo}/releases?per_page=20`, token);
-            // GitHub lists the newest release first
-            const tags = list.filter(r => !r.draft).map(r => r.tag_name);
-            if (!tags.length)
-                throw new Error(`${this.repo} has no releases`);
-            latestThisSession = tags[0];
-            return tags[0];
+            const release: GithubRelease = await getJson(`${endpoint.api}/repos/${this.repo}/releases/latest`, token);
+            latestThisSession.set(this.repo, release.tag_name);
+            return release.tag_name;
         } catch (e) {
             if (e instanceof Cancelled)
                 throw e;
             const reason = (e as Error).message;
             const have = this.list();
             if (!have.length)
-                throw new Error(`cannot ask GitHub for the newest release (${reason}) and none is downloaded`);
+                throw new Error(`cannot ask GitHub for the latest release (${reason}) and none is downloaded`);
             this.log(`[release] GitHub not reached (${reason}): using ${have[0].tag}, the newest downloaded`);
             return have[0].tag;
         }
@@ -289,12 +316,14 @@ export class Releases {
                     throw new Error(`${this.repo} has no release "${tag}"`);
                 throw e;
             });
+        const { os, server: serverName, client: clientName } = ARCHIVES[this.platform]!;
         const assets = release.assets || [];
-        const server = assets.find(a => /^OpenDream-server-[0-9a-f]+\.zip$/i.test(a.name));
-        const client = assets.find(a => /^OpenDream-client-[0-9a-f]+\.zip$/i.test(a.name));
+        const server = assets.find(a => serverName.test(a.name));
+        const client = assets.find(a => clientName.test(a.name));
         if (!server || !client)
-            throw new Error(`release ${tag} has no Windows server and client archives (${assets.map(a => a.name).join(', ') || 'no files'})`);
-        const commit = /-([0-9a-f]+)\.zip$/i.exec(server.name)![1];
+            throw new Error(`${tag} has no ${os} ${server ? 'client' : 'server'}. Pick a newer release.`);
+        const build = serverName.exec(server.name)![1];
+        const commit = build.startsWith('v') ? undefined : build;
         fs.mkdirSync(this.storage, { recursive: true });
         const tmp = fs.mkdtempSync(path.join(this.storage, `.download-${tag}-`));
         try {
@@ -312,13 +341,14 @@ export class Releases {
                 await this.unpack(files[part], path.join(tmp, part), token);
                 fs.unlinkSync(files[part]);
             }
+            this.makeExecutable(tmp);
             const downloaded = new Date().toISOString();
             const info = { tag, commit, repository: this.repo, downloaded };
             fs.writeFileSync(path.join(tmp, 'opendream-release.json'), JSON.stringify(info, null, 2));
             token.check();
             // Only a complete folder gets the tag's name
             fs.renameSync(tmp, this.folder(tag));
-            this.log(`[release] ${tag} (${commit}) downloaded to ${this.folder(tag)}`);
+            this.log(`[release] ${tag} downloaded to ${this.folder(tag)}`);
             return { tag, commit, folder: this.folder(tag), downloaded, isNew: true };
         } catch (e) {
             await removeWhenFree(tmp);
@@ -352,6 +382,16 @@ export class Releases {
         if (got !== asset.size)
             throw new Error(`${asset.name}: got ${got} bytes, GitHub says ${asset.size}`);
         fs.renameSync(part, file);
+    }
+
+    private makeExecutable(root: string): void {
+        if (this.platform === 'win32')
+            return;
+        const { server, client, compiler } = paths.resolve(root, this.platform);
+        for (const program of [server, client, compiler]) {
+            if (program)
+                fs.chmodSync(program, 0o755);
+        }
     }
 
     private tarExe(): string {
@@ -388,6 +428,9 @@ export class Releases {
         if (bad.length)
             throw new Error(`${path.basename(archive)} has entries outside its folder (${bad.slice(0, 3).join(', ')}); not unpacked`);
         fs.mkdirSync(dir, { recursive: true });
-        await this.tar(['-xf', archive, '-C', dir], token);
+        const args = ['-xf', archive, '-C', dir];
+        if (hasTopFolder(listing))
+            args.push('--strip-components=1');
+        await this.tar(args, token);
     }
 }

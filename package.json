@@ -39,7 +39,7 @@
         "opendreamDebug.version": {
           "type": "string",
           "default": "",
-          "markdownDescription": "OpenDream release to download and run (Windows): a tag such as `good-2026-12-18-3`, or `latest`. Empty: use `opendreamDebug.path`. A launch configuration can set `version` for one game."
+          "markdownDescription": "OpenDream release to download and run, like `v0.12.0` or `latest`. It's used instead of `opendreamDebug.path`."
         },
         "opendreamDebug.releaseRepository": {
           "type": "string",
