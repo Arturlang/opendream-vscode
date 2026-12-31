@@ -6,7 +6,7 @@ const Module = require('module');
 function makeStub(gameDir, conf) {
     const disposable = { dispose() {} };
     const rec = {
-        commands: {}, debugTypes: [], taskTypes: [], providers: {}, factories: {}, taskProviders: {}, messages: [], diagnostics: new Map(), saveHandlers: [],
+        extensions: [], commands: {}, debugTypes: [], taskTypes: [], providers: {}, factories: {}, taskProviders: {}, messages: [], diagnostics: new Map(), saveHandlers: [],
         watchers: [], started: [], stopped: [], executed: [], items: [], answers: [], progress: [],
     };
     class Task { constructor(definition, scope, name, source, execution, matcher) { Object.assign(this, { definition, scope, name, source, execution, matcher }); } }
@@ -90,6 +90,7 @@ function makeStub(gameDir, conf) {
             startDebugging: (folder, config, opts) => { rec.started.push({ folder, config, opts }); return Promise.resolve(true); },
             stopDebugging: s => { rec.stopped.push(s); return Promise.resolve(); },
         },
+        extensions: { getExtension: id => rec.extensions.includes(id) ? { id } : undefined },
         tasks: { registerTaskProvider: (t, p) => { rec.taskTypes.push(t); rec.taskProviders[t] = p; rec.tasks = rec.tasks || p; return disposable; } },
         commands: {
             registerCommand: (c, f) => { rec.commands[c] = f; return disposable; },

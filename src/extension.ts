@@ -15,6 +15,9 @@ import { Worlds } from './worlds';
 
 const LAUNCH = { type: TYPE, request: 'launch', name: 'Compile and run (OpenDream)' };
 
+// The official extension, which uses the same debugger type
+const OFFICIAL_EXTENSION = 'ss13.opendream';
+
 let worlds: Worlds | undefined;
 
 async function prepareTask(): Promise<boolean> {
@@ -221,6 +224,17 @@ function statusButton(command: string, text: string, tooltip: string): vscode.St
     return item;
 }
 
+function registerDebugger(type: string, adapters: AdapterFactory, log: (line: string) => void): vscode.Disposable[] {
+    try {
+        // Throws if another extension has registered the type already
+        const factory = vscode.debug.registerDebugAdapterDescriptorFactory(type, adapters);
+        return [factory, vscode.debug.registerDebugConfigurationProvider(type, new ConfigProvider())];
+    } catch (e) {
+        log(`Couldn't register the ${type} debugger: ${(e as Error).message}`);
+        return [];
+    }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel('OpenDream');
     const log = (line: string) => output.appendLine(line);
@@ -249,14 +263,15 @@ export function activate(context: vscode.ExtensionContext): void {
         running,
         ...Object.entries(commands).map(([name, run]) => vscode.commands.registerCommand(`opendreamDebug.${name}`, run)),
         ...[TYPE, OLD_TYPE].flatMap(type => [
-            vscode.debug.registerDebugAdapterDescriptorFactory(type, adapters),
-            vscode.debug.registerDebugConfigurationProvider(type, new ConfigProvider()),
+            ...registerDebugger(type, adapters, log),
             vscode.tasks.registerTaskProvider(type, new TaskProvider(type, log)),
         ]),
         vscode.debug.registerDebugConfigurationProvider(TYPE, new ConfigProvider(), vscode.DebugConfigurationProviderTriggerKind.Dynamic),
         statusButton('opendreamDebug.compile', '$(gear) OD compile', 'Compile the game with OpenDream'),
         statusButton('opendreamDebug.run', '$(play) OD run', 'Run the game on OpenDream without debugging'),
     );
+    if (vscode.extensions.getExtension(OFFICIAL_EXTENSION))
+        void vscode.window.showWarningMessage('The OpenDream Dev Tools extension uses the same debugger as this one. Disable one of them.');
 }
 
 export function deactivate(): void {

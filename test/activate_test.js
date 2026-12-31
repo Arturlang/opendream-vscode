@@ -52,6 +52,20 @@ async function main() {
     desc.adapter.dispose();
     check('status bar item hidden when the world ends', status && !status.shown);
     ext.deactivate();
+
+    // The official extension is installed too and was activated first
+    const activateAgain = () => ext.activate({ subscriptions: [], globalStorageUri: { fsPath: path.join(require('os').tmpdir(), 'od-vscode-test-storage') } });
+    check('no warning without the official extension', !rec.messages.length);
+    const theirs = {};
+    rec.extensions.push('ss13.opendream');
+    rec.factories = { opendream: theirs };
+    rec.commands = {};
+    rec.debugTypes.length = 0;
+    activateAgain();
+    check('official extension has the debugger: ours skips that type', rec.factories.opendream === theirs && !!rec.factories['opendream-od']
+        && !!rec.commands['opendreamDebug.compile']);
+    check('official extension installed: warning shown', rec.messages.length === 1 && rec.messages[0].kind === 'warning', rec.messages.map(m => m.text).join());
+    ext.deactivate();
     finish();
 }
 
