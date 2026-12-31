@@ -34,6 +34,8 @@ const cfg = rec.provider.resolveDebugConfiguration(undefined, {});
 check('F5 with no launch.json resolves', cfg.type === 'opendream' && cfg.request === 'launch' && cfg.__folder === gameDir);
 const tasks = rec.tasks.provideTasks();
 const compile = tasks.find(x => x.definition.action === 'compile');
+const labels = tasks.map(x => `${x.source}: ${x.name}`);
+check('compile task label', labels.includes('OpenDream: compile game.dme'), labels.join(', '));
 check('compile task', compile && compile.matcher === '$opendream-dmcompiler' && compile.execution.exe.endsWith('DMCompiler.exe')
     && compile.execution.args.slice(0, 3).join(' ') === '--suppress-unimplemented --define CBT', compile && compile.execution.args.join(' '));
 const engine = tasks.find(x => x.definition.action === 'build-engine');

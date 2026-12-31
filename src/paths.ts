@@ -44,13 +44,23 @@ export function resolve(root: string | undefined, platform = process.platform): 
     throw new Error(`There's no OpenDream server in ${root}. Check the path in your settings.`);
 }
 
+/** Every .dme directly in the folder */
+export function listDmes(folder: string): string[] {
+    return fs.readdirSync(folder).filter(f => f.toLowerCase().endsWith('.dme')).sort().map(f => path.join(folder, f));
+}
+
 export function findDme(folder: string, given?: string): string {
     if (given)
         return path.resolve(folder, given);
-    const dmes = fs.readdirSync(folder).filter(f => f.toLowerCase().endsWith('.dme')).sort();
+    const dmes = listDmes(folder);
     if (!dmes.length)
         throw new Error(`There's no .dme file in ${folder}. Set opendreamDebug.dme to the one to run.`);
-    return path.join(folder, dmes[0]);
+    return dmes[0];
+}
+
+/** Path relative to the game folder, with forward slashes on every platform */
+export function relativeTo(folder: string, file: string): string {
+    return path.relative(folder, file).split(path.sep).join('/');
 }
 
 export function jsonOf(dme: string): string {

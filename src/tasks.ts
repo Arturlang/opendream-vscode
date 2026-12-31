@@ -1,14 +1,18 @@
 // The compile and engine build tasks
+import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { dmeOf, folderOf, Overrides, programsOf, setting, TYPE } from './config';
-import { Programs } from './paths';
+import { listDmes, Programs, relativeTo } from './paths';
 
 const DM_MATCHER = '$opendream-dmcompiler';
+// VS Code labels a task "<source>: <name>". A preLaunchTask looks for "OpenDream: compile <name>.dme".
+const SOURCE = 'OpenDream';
 
 function compileTask(folder: string, dme: string, compiler: string): vscode.Task {
-    const task = new vscode.Task({ type: TYPE, action: 'compile', dme: path.relative(folder, dme) },
-        vscode.TaskScope.Workspace, 'compile', TYPE,
+    const name = relativeTo(folder, dme);
+    const scope = vscode.workspace.workspaceFolders?.find(f => f.uri.fsPath === folder) || vscode.TaskScope.Workspace;
+    const task = new vscode.Task({ type: TYPE, action: 'compile', dme: name }, scope, `compile ${name}`, SOURCE,
         new vscode.ProcessExecution(compiler, [...setting('compilerArgs'), dme], { cwd: path.dirname(dme) }), DM_MATCHER);
     task.group = vscode.TaskGroup.Build;
     task.presentationOptions = { reveal: vscode.TaskRevealKind.Silent, clear: true };
@@ -19,7 +23,7 @@ function buildEngineTask(source: string): vscode.Task {
     // Don't leave MSBuild nodes or compiler servers running after the build
     const env = { MSBUILDDISABLENODEREUSE: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1' };
     const args = ['build', 'OpenDream.slnx', '-c', 'Release', '-p:UseSharedCompilation=false', '-p:NuGetAudit=false', '-v', 'q'];
-    const task = new vscode.Task({ type: TYPE, action: 'build-engine' }, vscode.TaskScope.Workspace, 'build OpenDream', TYPE,
+    const task = new vscode.Task({ type: TYPE, action: 'build-engine' }, vscode.TaskScope.Workspace, 'build OpenDream', SOURCE,
         new vscode.ProcessExecution('dotnet', args, { cwd: source, env }), '$msCompile');
     task.group = vscode.TaskGroup.Build;
     return task;
@@ -51,6 +55,15 @@ function compilerOf(programs: Programs): string {
     return programs.compiler;
 }
 
+/** The .dme files a folder has compile tasks for, with the one from opendreamDebug.dme first */
+function dmesToCompile(folder: string): string[] {
+    const dmes = listDmes(folder);
+    const given = setting('dme') && dmeOf({ __folder: folder });
+    if (given && fs.existsSync(given))
+        return [given, ...dmes.filter(d => d !== given)];
+    return dmes;
+}
+
 export async function compile(config: Overrides = {}): Promise<boolean> {
     const compiler = compilerOf(programsOf(config));
     return await runTask(compileTask(folderOf(config), dmeOf(config), compiler)) === 0;
@@ -75,8 +88,10 @@ export class TaskProvider implements vscode.TaskProvider {
             const { compiler, source } = programsOf();
             if (source)
                 tasks.push(buildEngineTask(source));
-            if (compiler)
-                tasks.push(compileTask(folderOf(), dmeOf(), compiler));
+            if (compiler) {
+                for (const { uri } of vscode.workspace.workspaceFolders || [])
+                    tasks.push(...dmesToCompile(uri.fsPath).map(dme => compileTask(uri.fsPath, dme, compiler)));
+            }
         } catch { /* nothing to run until the settings are in */ }
         return tasks;
     }
@@ -86,13 +101,14 @@ export class TaskProvider implements vscode.TaskProvider {
         const scope = task.scope || vscode.TaskScope.Workspace;
         try {
             const programs = programsOf();
-            if (definition.action === 'compile') {
-                const t = compileTask(folderOf(), dmeOf({ dme: definition.dme }), compilerOf(programs));
-                return new vscode.Task(definition, scope, task.name || t.name, TYPE, t.execution, DM_MATCHER);
+            if (!definition.action || definition.action === 'compile') {
+                const folder = typeof scope === 'object' ? scope.uri.fsPath : folderOf();
+                const t = compileTask(folder, dmeOf({ __folder: folder, dme: definition.dme }), compilerOf(programs));
+                return new vscode.Task(definition, scope, task.name || t.name, SOURCE, t.execution, DM_MATCHER);
             }
             if (definition.action === 'build-engine' && programs.source) {
                 const t = buildEngineTask(programs.source);
-                return new vscode.Task(definition, scope, task.name || t.name, TYPE, t.execution, '$msCompile');
+                return new vscode.Task(definition, scope, task.name || t.name, SOURCE, t.execution, '$msCompile');
             }
         } catch (e) {
             this.log(`[tasks] ${(e as Error).message}`);

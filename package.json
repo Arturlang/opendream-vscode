@@ -248,7 +248,6 @@
     "taskDefinitions": [
       {
         "type": "opendream",
-        "required": ["action"],
         "properties": {
           "action": {
             "type": "string",
