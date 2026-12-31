@@ -44,8 +44,8 @@ for running without compiling and for running only the server. `templates/settin
 likely to change, and `templates/tasks.json` lets you compile with Ctrl+Shift+B. For /tg/station, use the files in
 `templates/tg`.
 
-Launch configurations for the OpenDream Dev Tools extension work too, like **Launch OpenDream** in /tg/station. Both
-extensions use the same debugger, so disable OpenDream Dev Tools if you have it installed.
+Launch configurations written for the OpenDream Dev Tools extension work too. Both extensions register the
+`opendream` debugger, so disable OpenDream Dev Tools if you have it installed.
 
 ## What F5 does
 
@@ -125,7 +125,7 @@ Hot reload needs OpenDream v0.9.0 or newer.
 | `opendreamDebug.notifications` | all on | Which hot reload notifications to show |
 
 A launch configuration can have `dme`, `json_path`, `version`, `openDreamPath`, `clients`, `serverCvars`,
-`clientCvars`, `compile`, `stopOnEntry` and `hotReload`. VS Code describes each one as you type.
+`clientCvars`, `compile`, `stopOnEntry` and `hotReload`. Hover over an option in launch.json to see what it does.
 
 ## Tests
 
