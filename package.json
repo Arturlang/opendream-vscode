@@ -2,7 +2,7 @@
   "name": "opendream-od-debug",
   "displayName": "OpenDream Launch and Debug",
   "description": "Compile, run and debug DM games on OpenDream, with hot reload. Works alongside the DreamMaker Language Client.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "opendream-local",
   "license": "MIT",
   "engines": {
