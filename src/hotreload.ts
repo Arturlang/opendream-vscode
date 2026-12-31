@@ -3,6 +3,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Reply } from './dap';
+import { compilerPath } from './paths';
 import { Child, killTree, start } from './proc';
 import { OdSession } from './session';
 
@@ -51,6 +52,7 @@ export interface HotReloadOptions {
     compiler: string;
     compilerPrefix?: string[];
     compilerArgs: string[];
+    incremental?: boolean;
     dme: string;
     json: string;
     debounceMs?: number;
@@ -108,7 +110,6 @@ export class HotReload {
 
     private readonly dir: string;
     private readonly reloadJson: string;
-    private readonly staged: string;   // the compiler writes here first
     private readonly wrapper: string;  // a .dme for compilers without --output
     private compiler: RunningCompiler | null = null;
     private compileGen = 0;            // a newer save makes older compiles stale
@@ -119,14 +120,22 @@ export class HotReload {
     private unsupported = false;
     private noOutputOption = false;
     private noVarLocations = false;
+    private noIncremental = false;
     private disposed = false;
 
     constructor(private readonly opts: HotReloadOptions, private readonly host: HotReloadHost) {
         this.dir = path.dirname(opts.dme);
         this.reloadJson = path.join(this.dir, `${path.parse(opts.json).name}.hotreload.json`);
         const base = path.parse(opts.dme).name;
-        this.staged = path.join(this.dir, `${base}.odhr.json`);
         this.wrapper = path.join(this.dir, `${base}.odhr.dme`);
+    }
+
+    /** The compiler writes here first */
+    private get staged(): string {
+        if (this.noOutputOption)
+            return this.wrapper.replace(/dme$/, 'json');
+        // Without .json in the name, DMCompiler uses the same <game>.cache as F5
+        return this.wrapper.replace(/\.dme$/, '');
     }
 
     private setState(state: HotReloadState): void {
@@ -280,6 +289,11 @@ export class HotReload {
                 this.noVarLocations = true;
                 continue;
             }
+            if (!this.noIncremental && unknown('incremental')) {
+                this.host.console("This DMCompiler doesn't have --incremental, so hot reload compiles the whole game each time.");
+                this.noIncremental = true;
+                continue;
+            }
             if (!this.noOutputOption && unknown('output')) {
                 this.host.log("[hot reload] this DMCompiler doesn't have --output, using a wrapper .dme instead");
                 this.noOutputOption = true;
@@ -297,17 +311,18 @@ export class HotReload {
     }
 
     private runCompiler(): Promise<{ code: number | null; lines: string[]; cancelled: boolean }> {
-        const dme = path.basename(this.opts.dme);
         const args = [...this.opts.compilerArgs];
         // Lets us report the line of var changes that need a reboot
         if (!this.noVarLocations)
             args.push('--var-locations');
         if (this.noOutputOption) {
             // DMCompiler names the json after the .dme, so compile a wrapper .dme with a different name
-            fs.writeFileSync(this.wrapper, `#include "${dme}"\n`);
+            fs.writeFileSync(this.wrapper, `#include "${path.basename(this.opts.dme)}"\n`);
             args.push(path.basename(this.wrapper));
         } else {
-            args.push('--output', this.staged, dme);
+            if (this.opts.incremental && !this.noIncremental)
+                args.push('--incremental');
+            args.push('--output', this.staged, compilerPath(this.opts.dme));
         }
         removeFile(this.staged);
         this.host.log(`[hot reload] > ${this.opts.compiler} ${args.join(' ')}`);

@@ -13,7 +13,7 @@ for (const f of fs.readdirSync(path.join(__dirname, 'world')))
     fs.copyFileSync(path.join(__dirname, 'world', f), path.join(dir, f));
 fs.writeFileSync(path.join(dir, 'game.json'), '{}');
 const conf = {
-    path: odRoot, dme: '', compilerArgs: ['--suppress-unimplemented'], serverPort: 27400 + Math.floor(Math.random() * 200),
+    path: odRoot, dme: '', compilerArgs: ['--suppress-unimplemented'], incrementalCompile: true, serverPort: 27400 + Math.floor(Math.random() * 200),
     startClient: false, clientCount: 0, serverCvars: [], clientCvars: [], breakOnRuntime: false, endWhenClientsClose: true,
     notifications: { rebuild: true, reconnect: true },
 };
@@ -96,6 +96,9 @@ async function main() {
     await t.until(() => log().some(l => l.command === 'reconnectclients'), 10000);
     const info = rec.messages.find(x => x.kind === 'info' && /skin/.test(x.text));
     check('interface change: Reconnect Clients offered and sent', info && log().some(l => l.command === 'reconnectclients'));
+
+    const made = JSON.parse(fs.readFileSync(path.join(dir, 'game.hotreload.json'), 'utf8'));
+    check('hot reload compiles with --incremental', made.args.includes('--incremental'), made.args.join(' '));
 
     // Notifications off: a refused edit shows only markers and the status
     conf.notifications = { rebuild: false, reconnect: true };

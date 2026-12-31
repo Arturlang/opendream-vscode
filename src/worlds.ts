@@ -99,6 +99,7 @@ export class Worlds implements vscode.Disposable {
             compiler: testPrograms.compiler?.exe || w.programs.compiler,
             compilerPrefix: testPrograms.compiler?.prefix,
             compilerArgs: setting('compilerArgs'),
+            incremental: setting('incrementalCompile'),
             dme: w.dme,
             json: w.od.cfg.json,
             onState: () => this.render(),

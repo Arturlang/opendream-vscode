@@ -6,6 +6,7 @@ const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const pkg = require('../package.json');
+const paths = require('../out/paths');
 const t = require('./common');
 const { makeStub } = require('./vscode_stub');
 
@@ -17,7 +18,7 @@ fs.copyFileSync(path.join(dir, 'game.dme'), path.join(dir, 'other.dme'));
 fs.mkdirSync(path.join(dir, 'sub'));
 fs.writeFileSync(path.join(dir, 'sub', 'deep.dme'), '#include "../game.dm"\n');
 const conf = {
-    path: odRoot, dme: '', compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], serverPort: 27600 + Math.floor(Math.random() * 200),
+    path: odRoot, dme: '', compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], incrementalCompile: true, serverPort: 27600 + Math.floor(Math.random() * 200),
     startClient: false, clientCount: 0, serverCvars: [], clientCvars: [], breakOnRuntime: false, endWhenClientsClose: true,
     notifications: { rebuild: true, reconnect: true },
 };
@@ -34,12 +35,14 @@ const TG = {
 };
 
 let compiled = [];
+let compilerArgs = [];
 const ended = [];
 vscode.tasks.onDidEndTask = () => ({ dispose() {} });
 vscode.tasks.onDidEndTaskProcess = f => { ended.push(f); return { dispose() { ended.splice(ended.indexOf(f), 1); } }; };
 vscode.tasks.executeTask = async task => {
     const { exe, args, opts } = task.execution;
     const execution = {};
+    compilerArgs = args;
     compiled.push(path.relative(dir, args[args.length - 1]).replace(/\\/g, '/'));
     const r = cp.spawnSync(exe, args, { cwd: opts.cwd, windowsHide: true });
     execution.exitCode = r.status;
@@ -74,7 +77,7 @@ async function f5(launch) {
     let config = await provider.resolveDebugConfiguration(vscode.workspace.workspaceFolders[0], { ...launch });
     config = config && await substitute(config);
     if (config && config.preLaunchTask) {
-        const tasks = Object.values(rec.taskProviders).flatMap(p => p.provideTasks());
+        const tasks = (await Promise.all(Object.values(rec.taskProviders).map(p => p.provideTasks()))).flat();
         const task = tasks.find(x => `${x.source}: ${x.name}` === config.preLaunchTask);
         if (!task)
             throw new Error(`Could not find the task '${config.preLaunchTask}'.`);
@@ -147,6 +150,34 @@ async function main() {
     check('json_path with compile on: compiles', config && compiled.join() === 'game.dme', compiled.join());
     config = await f5({ ...launch, compile: false });
     check('compile off: no compile', config && !compiled.length, compiled.join());
+
+    // The compile cache
+    const { compiler } = paths.resolve(odRoot);
+    const hasOption = cp.spawnSync(compiler, ['--help'], { encoding: 'utf8', windowsHide: true }).stdout.includes('--incremental');
+    const cache = path.join(dir, 'game.cache');
+    for (const [name, config] of [['F5', launch], ['compile task', TG]]) {
+        fs.rmSync(cache, { force: true });
+        await f5(config);
+        check(`${name}: --incremental if DMCompiler has it`, compilerArgs.includes('--incremental') === hasOption
+            && fs.existsSync(cache) === hasOption, compilerArgs.join(' '));
+    }
+    conf.incrementalCompile = false;
+    fs.rmSync(cache, { force: true });
+    for (const [name, config] of [['F5', launch], ['compile task', TG]]) {
+        const ok = await f5(config);
+        check(`${name} with incrementalCompile off: no --incremental, no cache`, ok && !compilerArgs.includes('--incremental')
+            && !fs.existsSync(cache), compilerArgs.join(' '));
+    }
+    conf.incrementalCompile = true;
+    const old = path.join(dir, 'old');
+    fs.mkdirSync(path.join(old, 'server'), { recursive: true });
+    fs.writeFileSync(path.join(old, 'server', 'OpenDreamServer.exe'), '');
+    fs.copyFileSync(process.execPath, path.join(old, 'server', 'DMCompiler.exe'));
+    conf.path = old;
+    await f5(launch);
+    check('F5 with a DMCompiler without the option: no --incremental', compiled.length === 1 && !compilerArgs.includes('--incremental'),
+        compilerArgs.join(' '));
+    conf.path = odRoot;
 
     clean();
     config = await f5({ ...launch, json_path: 'game.json' });

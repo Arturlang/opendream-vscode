@@ -14,6 +14,7 @@ export interface Settings {
     releaseRepository: string;
     dme: string;
     compilerArgs: string[];
+    incrementalCompile: boolean;
     serverPort: number;
     startClient: boolean;
     clientCount: number;

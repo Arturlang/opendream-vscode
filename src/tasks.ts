@@ -1,19 +1,33 @@
 // The compile and engine build tasks
+import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { dmeOf, folderOf, gameOf, Overrides, programsOf, setting, TYPE } from './config';
-import { listDmes, Programs, relativeTo } from './paths';
+import { compilerPath, listDmes, Programs, relativeTo } from './paths';
 
 const DM_MATCHER = '$opendream-dmcompiler';
 // VS Code labels a task "<source>: <name>". A preLaunchTask looks for "OpenDream: compile <name>.dme".
 const SOURCE = 'OpenDream';
 
-function compileTask(folder: string, dme: string, compiler: string): vscode.Task {
+/** Arguments for a compile task, with --incremental if DMCompiler has it */
+async function compileArgs(compiler: string): Promise<string[]> {
+    const args = [...setting('compilerArgs')];
+    if (!setting('incrementalCompile'))
+        return args;
+    const help = await new Promise<string>(resolve => {
+        execFile(compiler, ['--help'], { windowsHide: true, timeout: 10000 }, (_error, stdout) => resolve(stdout));
+    });
+    if (help.includes('--incremental'))
+        args.push('--incremental');
+    return args;
+}
+
+function compileTask(folder: string, dme: string, compiler: string, args: string[]): vscode.Task {
     const name = relativeTo(folder, dme);
     const scope = vscode.workspace.workspaceFolders?.find(f => f.uri.fsPath === folder) || vscode.TaskScope.Workspace;
     const task = new vscode.Task({ type: TYPE, action: 'compile', dme: name }, scope, `compile ${name}`, SOURCE,
-        new vscode.ProcessExecution(compiler, [...setting('compilerArgs'), dme], { cwd: path.dirname(dme) }), DM_MATCHER);
+        new vscode.ProcessExecution(compiler, [...args, compilerPath(dme)], { cwd: path.dirname(dme) }), DM_MATCHER);
     task.group = vscode.TaskGroup.Build;
     task.presentationOptions = { reveal: vscode.TaskRevealKind.Silent, clear: true };
     return task;
@@ -66,7 +80,8 @@ function dmesToCompile(folder: string): string[] {
 
 export async function compile(config: Overrides = {}): Promise<boolean> {
     const compiler = compilerOf(programsOf(config));
-    return await runTask(compileTask(folderOf(config), gameOf(config).dme, compiler)) === 0;
+    const task = compileTask(folderOf(config), gameOf(config).dme, compiler, await compileArgs(compiler));
+    return await runTask(task) === 0;
 }
 
 /** Throws if there's nothing to compile with, since VS Code would only say that it can't find the task */
@@ -84,7 +99,7 @@ export async function buildEngine(): Promise<void> {
 export class TaskProvider implements vscode.TaskProvider {
     constructor(private readonly type: string, private readonly log: (line: string) => void) {}
 
-    provideTasks(): vscode.Task[] {
+    async provideTasks(): Promise<vscode.Task[]> {
         const tasks: vscode.Task[] = [];
         // The old type only runs tasks that are already in a tasks.json
         if (this.type !== TYPE)
@@ -94,21 +109,24 @@ export class TaskProvider implements vscode.TaskProvider {
             if (source)
                 tasks.push(buildEngineTask(source));
             if (compiler) {
+                const args = await compileArgs(compiler);
                 for (const { uri } of vscode.workspace.workspaceFolders || [])
-                    tasks.push(...dmesToCompile(uri.fsPath).map(dme => compileTask(uri.fsPath, dme, compiler)));
+                    tasks.push(...dmesToCompile(uri.fsPath).map(dme => compileTask(uri.fsPath, dme, compiler, args)));
             }
         } catch { /* nothing to run until the settings are in */ }
         return tasks;
     }
 
-    resolveTask(task: vscode.Task): vscode.Task | undefined {
+    async resolveTask(task: vscode.Task): Promise<vscode.Task | undefined> {
         const definition = task.definition;
         const scope = task.scope || vscode.TaskScope.Workspace;
         try {
             const programs = programsOf();
             if (!definition.action || definition.action === 'compile') {
                 const folder = typeof scope === 'object' ? scope.uri.fsPath : folderOf();
-                const t = compileTask(folder, dmeOf({ __folder: folder, dme: definition.dme }), compilerOf(programs));
+                const compiler = compilerOf(programs);
+                const dme = dmeOf({ __folder: folder, dme: definition.dme });
+                const t = compileTask(folder, dme, compiler, await compileArgs(compiler));
                 return new vscode.Task(definition, scope, task.name || t.name, SOURCE, t.execution, DM_MATCHER);
             }
             if (definition.action === 'build-engine' && programs.source) {

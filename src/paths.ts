@@ -67,6 +67,11 @@ export function jsonOf(dme: string): string {
     return dme.replace(/\.dme$/i, '.json');
 }
 
+/** The .dme path for DMCompiler, whose cache is case sensitive. VS Code mixes c: and C:. */
+export function compilerPath(dme: string): string {
+    return dme.replace(/^[a-z]:/, drive => drive.toUpperCase());
+}
+
 export function dmeOfJson(json: string): string {
     return json.replace(/\.json$/i, '.dme');
 }

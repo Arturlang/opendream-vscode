@@ -4,13 +4,14 @@
 //   node test/activate_test.js --od <OpenDream folder> [--game <folder with a .dme>]   (or OPENDREAM_PATH)
 const path = require('path');
 const pkg = require('../package.json');
+const { compilerPath } = require('../out/paths');
 const t = require('./common');
 const { makeStub } = require('./vscode_stub');
 
 const odRoot = t.odRoot();
 const gameDir = t.option('--game') || path.join(__dirname, 'world');
 const conf = {
-    path: odRoot, dme: '', compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], serverPort: 25566,
+    path: odRoot, dme: '', compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], incrementalCompile: true, serverPort: 25566,
     startClient: true, clientCount: 1, serverCvars: [], clientCvars: [], breakOnRuntime: false, endWhenClientsClose: true,
     notifications: { rebuild: true, reconnect: true },
 };
@@ -26,15 +27,15 @@ async function main() {
     check('commands of package.json registered', JSON.stringify(got) === JSON.stringify(wanted), got.join(','));
     check('debug type registered', rec.debugTypes.includes('opendream') && !!rec.factory);
     check('old type still registered, but not offered', !!rec.factories['opendream-od'] && rec.debugTypes.filter(x => x === 'opendream-od').length === 1
-        && !rec.taskProviders['opendream-od'].provideTasks().length);
+        && !(await rec.taskProviders['opendream-od'].provideTasks()).length);
     const [current, old] = pkg.contributes.debuggers;
     check('old type takes the same launch options and is hidden', old.type === 'opendream-od' && old.hiddenWhen === 'true' && !old.languages
         && !old.configurationSnippets && JSON.stringify(old.configurationAttributes) === JSON.stringify(current.configurationAttributes));
-    const oldTask = rec.taskProviders['opendream-od'].resolveTask({ definition: { type: 'opendream-od', action: 'compile' }, name: 'Compile (OpenDream)' });
-    check('compile task of the old type resolves', oldTask && oldTask.definition.type === 'opendream-od' && oldTask.execution.args.includes(path.join(gameDir, 'game.dme')));
+    const oldTask = await rec.taskProviders['opendream-od'].resolveTask({ definition: { type: 'opendream-od', action: 'compile' }, name: 'Compile (OpenDream)' });
+    check('compile task of the old type resolves', oldTask && oldTask.definition.type === 'opendream-od' && oldTask.execution.args.includes(compilerPath(path.join(gameDir, 'game.dme'))));
     const cfg = await rec.provider.resolveDebugConfiguration(undefined, {});
     check('F5 with no launch.json resolves', cfg.type === 'opendream' && cfg.request === 'launch' && cfg.__folder === gameDir);
-    const tasks = rec.tasks.provideTasks();
+    const tasks = await rec.tasks.provideTasks();
     const compile = tasks.find(x => x.definition.action === 'compile');
     const labels = tasks.map(x => `${x.source}: ${x.name}`);
     check('compile task label', labels.includes('OpenDream: compile game.dme'), labels.join(', '));

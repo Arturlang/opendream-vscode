@@ -3,6 +3,7 @@
 // (test/standin_*.js), and the real DMCompiler for compile errors. No VS Code, no game window.
 //
 //   node test/hotreload_test.js --od <OpenDream build> [--scratch <dir>] [--only 2,5]   (or OPENDREAM_PATH)
+const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const paths = require('../out/paths');
@@ -47,7 +48,7 @@ function aliveCompilers(dir) {
     return names.map(Number).filter(p => alive(p));
 }
 
-/** A session on the stand-in server with hot reload; opts: {noDebug, realCompiler, bins} */
+/** A session on the fake server with hot reload. opts can have noDebug, realCompiler, bins, incremental and dme. */
 async function startWorld(dir, opts = {}) {
     const json = path.join(dir, 'game.json');
     if (!fs.existsSync(json))
@@ -64,7 +65,8 @@ async function startWorld(dir, opts = {}) {
     const compilerExe = opts.realCompiler ? opts.bins.compiler : process.execPath;
     const hr = forSession(v.session, {
         compiler: compilerExe, compilerPrefix: opts.realCompiler ? undefined : COMPILER,
-        compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], dme: path.join(dir, 'game.dme'), json,
+        compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], incremental: opts.incremental ?? true,
+        dme: opts.dme || path.join(dir, 'game.dme'), json,
         debounceMs: 100,
         onState: s => states.push(s),
         onDiagnostics: d => diags.push(d),
@@ -175,7 +177,7 @@ async function main() {
         check('compile error: no hotreload request', !standinLog(dir).some(l => l.command === 'hotreload'));
         check('compile error: state failed', w.hr.state === 'failed', w.states.join(','));
         check('compile error: running json untouched, no helper file left',
-            !fs.readdirSync(dir).some(n => /\.odhr\./.test(n)), fs.readdirSync(dir).join(' '));
+            !fs.readdirSync(dir).some(n => /\.odhr/.test(n)), fs.readdirSync(dir).join(' '));
         edit(dir, 'return "v1" +* // HR:value', 'return "v2" // HR:value');
         w.hr.saved(f);
         await t.until(() => w.results.length === 2, 60000);
@@ -184,7 +186,7 @@ async function main() {
             !last.some(x => x.severity === 'error') && standinLog(dir).filter(l => l.command === 'hotreload').length === 1,
             JSON.stringify(last.slice(0, 2)));
         check('real compiler json beside the running one', fs.existsSync(path.join(dir, 'game.hotreload.json'))
-            && !fs.readdirSync(dir).some(n => /\.odhr\./.test(n)), fs.readdirSync(dir).join(' '));
+            && !fs.readdirSync(dir).some(n => /\.odhr/.test(n)), fs.readdirSync(dir).join(' '));
         check('stop ends every process', await stopWorld(w));
     }
 
@@ -287,7 +289,7 @@ async function main() {
         const made = req && JSON.parse(fs.readFileSync(req.arguments.json, 'utf8'));
         check('older compiler: reload sent through the wrapper, no var locations',
             made && made.args.includes('game.odhr.dme') && !made.args.includes('--var-locations'), JSON.stringify(made && made.args));
-        check('older compiler: no wrapper left', !fs.readdirSync(dir).some(n => /\.odhr\./.test(n)), fs.readdirSync(dir).join(' '));
+        check('older compiler: no wrapper left', !fs.readdirSync(dir).some(n => /\.odhr/.test(n)), fs.readdirSync(dir).join(' '));
         delete process.env.STANDIN_UNKNOWN;
         w.hr.noOutputOption = false;
         w.hr.noVarLocations = false;
@@ -330,6 +332,66 @@ async function main() {
         const stopped = await startWorld(caseDir('stopped'));
         await stopWorld(stopped);
         check('stop: exit code 0', exitCode(stopped) === 0, `${exitCode(stopped)}`);
+    }
+
+    const compiles = w => w.v.logLines.filter(l => l.startsWith('[hot reload] > '));
+
+    // 12. --incremental: passed by default, one retry with an older DMCompiler, not passed with the setting off
+    if (want(12)) {
+        process.env.STANDIN_COMPILE_MS = '100';
+        const w = await startWorld(caseDir('incremental'));
+        w.hr.saved(edit(w.dir, '"v1"', '"v2"'));
+        await t.until(() => w.results.length === 1, 20000);
+        check('--incremental passed', compiles(w).length === 1 && compiles(w)[0].includes(' --incremental '), compiles(w).join(' | '));
+        await stopWorld(w);
+
+        process.env.STANDIN_UNKNOWN = 'incremental';
+        const old = await startWorld(caseDir('noincremental'));
+        for (const [i, v] of ['"v2"', '"v3"'].entries()) {
+            old.hr.saved(edit(old.dir, /"v\d"/, v));
+            await t.until(() => old.results.length === i + 1, 20000);
+        }
+        delete process.env.STANDIN_UNKNOWN;
+        check('older compiler: one retry, later compiles without --incremental',
+            compiles(old).map(l => l.includes('--incremental')).join() === 'true,false,false', compiles(old).join(' | '));
+        check('older compiler: both saves reloaded', old.results.every(r => r.kind === 'applied'));
+        const said = old.v.events.filter(e => e.event === 'output' && /doesn't have --incremental/.test(e.body.output));
+        check('older compiler: said once in the Debug Console', said.length === 1);
+        await stopWorld(old);
+
+        const off = await startWorld(caseDir('incrementaloff'), { incremental: false });
+        off.hr.saved(edit(off.dir, '"v1"', '"v2"'));
+        await t.until(() => off.results.length === 1, 20000);
+        check('setting off: no --incremental', compiles(off).length === 1 && !compiles(off)[0].includes('--incremental'), compiles(off).join(' | '));
+        await stopWorld(off);
+    }
+
+    // 13. The first save after F5 uses the cache F5 made (real DMCompiler), and the cache is kept after the session
+    const help = cp.spawnSync(bins.compiler, ['--help'], { encoding: 'utf8', windowsHide: true }).stdout;
+    if (want(13) && !help.includes('--incremental')) {
+        console.log('skip compile cache case: this DMCompiler has no --incremental');
+    } else if (want(13)) {
+        const dir = caseDir('cache');
+        fs.writeFileSync(path.join(dir, 'other.dm'), '/obj/other\n\tvar/x = 1\n');
+        fs.appendFileSync(path.join(dir, 'game.dme'), '\n#include "other.dm"\n');
+        const dme = path.join(dir, 'game.dme');
+        const f5 = cp.spawnSync(bins.compiler, ['--suppress-unimplemented', '--define', 'CBT', '--incremental', paths.compilerPath(dme)],
+            { cwd: dir, encoding: 'utf8', windowsHide: true });
+        const running = fs.readFileSync(path.join(dir, 'game.json'), 'utf8');
+        // VS Code gives some paths with a lowercase drive letter
+        const w = await startWorld(dir, { realCompiler: true, bins, dme: dme.replace(/^[A-Z]:/, d => d.toLowerCase()) });
+        for (const [i, v] of ['"v2"', '"v3"'].entries()) {
+            w.hr.saved(edit(dir, /"v\d"/, v));
+            await t.until(() => w.results.length === i + 1, 60000);
+        }
+        const parsed = w.v.logLines.map(l => /Parsed (\d+) of (\d+) files/.exec(l)).filter(Boolean).map(m => m.slice(1).map(Number));
+        check('F5 compile fills the cache', f5.status === 0 && fs.existsSync(path.join(dir, 'game.cache')));
+        check('first save parses as few files as the next one', parsed.length === 2 && parsed[0][0] === parsed[1][0] && parsed[0][0] < parsed[0][1],
+            JSON.stringify(parsed));
+        check('running json untouched by the reloads', fs.readFileSync(path.join(dir, 'game.json'), 'utf8') === running);
+        check('stop ends every process', await stopWorld(w));
+        const left = fs.readdirSync(dir).filter(n => /\.cache$|odhr/.test(n));
+        check('one cache kept after the session, no helper file left', left.join() === 'game.cache', left.join(' '));
     }
 
     finish();

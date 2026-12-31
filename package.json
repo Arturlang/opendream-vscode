@@ -58,6 +58,11 @@
           "default": ["--suppress-unimplemented", "--define", "CBT"],
           "description": "Arguments for DMCompiler."
         },
+        "opendreamDebug.incrementalCompile": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Only parse files that changed since the last compile. DMCompiler keeps a `.cache` file next to the `.dme` for this, which can be around 50 MB for a big game."
+        },
         "opendreamDebug.serverPort": {
           "type": "number",
           "default": 25566,
