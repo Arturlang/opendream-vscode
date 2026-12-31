@@ -56,7 +56,7 @@ async function main() {
         desc.adapter.handleMessage({ seq: s, type: 'request', command, arguments: args });
         await t.until(() => fromAdapter.some(m => m.type === 'response' && m.request_seq === s), 20000);
     };
-    await request('initialize', { adapterID: 'opendream-od' });
+    await request('initialize', { adapterID: 'opendream' });
     await request('launch', {});
     await request('setBreakpoints', { source: { path: gameDm }, breakpoints: [{ line: 3 }] });
     await request('configurationDone', {});
@@ -138,7 +138,7 @@ async function main() {
     const d2 = rec.factory.createDebugAdapterDescriptor(s2);
     d2.adapter.onDidSendMessage(m2 => fromAdapter.push(m2));
     desc.adapter = d2.adapter;
-    await request('initialize', { adapterID: 'opendream-od' });
+    await request('initialize', { adapterID: 'opendream' });
     await request('launch', {});
     await request('configurationDone', {});
     save(gameDm);
@@ -159,7 +159,7 @@ async function main() {
     fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`);
     conf.path = fake;
     const sly = rec.provider.resolveDebugConfiguration(undefined, {
-        type: 'opendream-od', request: 'launch', __serverExe: process.execPath, __serverPrefix: [script],
+        type: 'opendream', request: 'launch', __serverExe: process.execPath, __serverPrefix: [script],
         __compilerExe: process.execPath, __compilerPrefix: [script], __odRoot: odRoot, __odRelease: { tag: 'x' },
     });
     const s3 = { id: 's3', configuration: sly, workspaceFolder: session.workspaceFolder };

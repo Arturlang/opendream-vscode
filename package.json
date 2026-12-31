@@ -22,8 +22,9 @@
     "typescript": "^7.1.2"
   },
   "activationEvents": [
+    "onDebugResolve:opendream",
     "onDebugResolve:opendream-od",
-    "onDebugDynamicConfigurations:opendream-od",
+    "onDebugDynamicConfigurations:opendream",
     "onDebugInitialConfigurations",
     "workspaceContains:*.dme"
   ],
@@ -112,7 +113,7 @@
     ],
     "debuggers": [
       {
-        "type": "opendream-od",
+        "type": "opendream",
         "label": "OpenDream",
         "languages": ["dm"],
         "configurationAttributes": {
@@ -164,7 +165,7 @@
         },
         "initialConfigurations": [
           {
-            "type": "opendream-od",
+            "type": "opendream",
             "request": "launch",
             "name": "Compile and run (OpenDream)"
           }
@@ -174,7 +175,7 @@
             "label": "OpenDream: Compile and run",
             "description": "Compile the game, then start a server and a client with the debugger",
             "body": {
-              "type": "opendream-od",
+              "type": "opendream",
               "request": "launch",
               "name": "Compile and run (OpenDream)"
             }
@@ -182,16 +183,84 @@
           {
             "label": "OpenDream: Run without compiling",
             "body": {
-              "type": "opendream-od",
+              "type": "opendream",
               "request": "launch",
               "name": "Run without compiling (OpenDream)",
               "compile": false
             }
           }
         ]
+      },
+      {
+        "type": "opendream-od",
+        "label": "OpenDream",
+        "deprecated": "Use opendream instead.",
+        "hiddenWhen": "true",
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "dme": {
+                "type": "string",
+                "description": "The .dme to compile and run. Overrides the opendreamDebug.dme setting."
+              },
+              "compile": {
+                "type": "boolean",
+                "default": true,
+                "description": "Compile the game before starting it."
+              },
+              "openDreamPath": {
+                "type": "string",
+                "description": "Your OpenDream folder. Overrides the opendreamDebug.path setting."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop in the first proc that runs."
+              },
+              "clients": {
+                "type": "number",
+                "description": "Number of clients to start. Use 0 to run only the server."
+              },
+              "serverCvars": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Extra cvars for the server, on top of the ones in opendreamDebug.serverCvars."
+              },
+              "clientCvars": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Extra cvars for the clients, on top of the ones in opendreamDebug.clientCvars."
+              },
+              "hotReload": {
+                "type": "boolean",
+                "default": true,
+                "description": "Reload the game when you save a file."
+              },
+              "version": {
+                "type": "string",
+                "description": "OpenDream release to run this game on, like v0.12.0 or latest. Overrides openDreamPath and the opendreamDebug.version setting."
+              }
+            }
+          }
+        }
       }
     ],
     "taskDefinitions": [
+      {
+        "type": "opendream",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["compile", "build-engine"],
+            "description": "Use compile for the game, or build-engine for the OpenDream checkout in opendreamDebug.path."
+          },
+          "dme": {
+            "type": "string",
+            "description": "The .dme to compile. If it's missing, the opendreamDebug.dme setting is used."
+          }
+        }
+      },
       {
         "type": "opendream-od",
         "required": ["action"],
@@ -211,7 +280,7 @@
     "problemMatchers": [
       {
         "name": "opendream-dmcompiler",
-        "owner": "opendream-od",
+        "owner": "opendream",
         "source": "DMCompiler",
         "fileLocation": ["autoDetect", "${workspaceFolder}"],
         "pattern": {

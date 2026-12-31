@@ -33,10 +33,10 @@ async function startWorld(bins, dir, noDebug, extra = {}) {
         onResult: r => w.results.push(r),
     });
     v.session.on('ready', b => w.boots.push(b.boot));
-    await v.request('initialize', { adapterID: 'opendream-od', linesStartAt1: true, pathFormat: 'path' }, 120000);
+    await v.request('initialize', { adapterID: 'opendream', linesStartAt1: true, pathFormat: 'path' }, 120000);
     if (!noDebug)
         await v.event('initialized', 30000);
-    await v.request('launch', { type: 'opendream-od', request: 'launch' }, 120000);
+    await v.request('launch', { type: 'opendream', request: 'launch' }, 120000);
     if (!noDebug) {
         await setBp(w, 'BP:outer_call');
         await v.request('setExceptionBreakpoints', { filters: [] });

@@ -3,13 +3,13 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "type": "opendream-od",
+            "type": "opendream",
             "request": "launch",
             "name": "Compile and run tgstation (OpenDream)",
             "dme": "tgstation.dme"
         },
         {
-            "type": "opendream-od",
+            "type": "opendream",
             "request": "launch",
             "name": "Run tgstation without compiling (OpenDream)",
             "dme": "tgstation.dme",

@@ -28,9 +28,9 @@ function makeCfg(bins, json, noDebug, port) {
 
 async function startDebug(bins, json, port) {
     const v = new t.FakeVsc(makeCfg(bins, json, false, port));
-    const caps = await v.request('initialize', { adapterID: 'opendream-od', linesStartAt1: true, pathFormat: 'path' }, 120000);
+    const caps = await v.request('initialize', { adapterID: 'opendream', linesStartAt1: true, pathFormat: 'path' }, 120000);
     await v.event('initialized', 30000);
-    await v.request('launch', { type: 'opendream-od', request: 'launch' }, 120000);
+    await v.request('launch', { type: 'opendream', request: 'launch' }, 120000);
     return { v, caps };
 }
 
@@ -80,7 +80,7 @@ async function main() {
     // 3. Run without debugging (Ctrl+F5): no adapter, Stop still ends everything
     {
         const v = new t.FakeVsc(makeCfg(bins, json, true, port));
-        await v.request('initialize', { adapterID: 'opendream-od' });
+        await v.request('initialize', { adapterID: 'opendream' });
         await v.request('launch', {});
         await v.request('configurationDone');
         const up = await t.until(() => v.logLines.some(l => /Server Version .* -> Ready/.test(l)), 120000);

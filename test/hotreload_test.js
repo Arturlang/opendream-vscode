@@ -70,10 +70,10 @@ async function startWorld(dir, opts = {}) {
         onDiagnostics: d => diags.push(d),
         onResult: r => results.push(r),
     });
-    await v.request('initialize', { adapterID: 'opendream-od', linesStartAt1: true, pathFormat: 'path' }, 30000);
+    await v.request('initialize', { adapterID: 'opendream', linesStartAt1: true, pathFormat: 'path' }, 30000);
     if (!opts.noDebug)
         await v.event('initialized', 30000);
-    await v.request('launch', { type: 'opendream-od', request: 'launch' }, 30000);
+    await v.request('launch', { type: 'opendream', request: 'launch' }, 30000);
     if (!opts.noDebug) {
         await v.request('setBreakpoints', { source: { path: path.join(dir, 'game.dm') }, breakpoints: [{ line: t.markLine(dir, 'BP:outer_call') }] });
         await v.request('setExceptionBreakpoints', { filters: [] });

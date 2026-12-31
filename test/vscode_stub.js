@@ -6,7 +6,7 @@ const Module = require('module');
 function makeStub(gameDir, conf) {
     const disposable = { dispose() {} };
     const rec = {
-        commands: {}, debugTypes: [], taskTypes: [], messages: [], diagnostics: new Map(), saveHandlers: [],
+        commands: {}, debugTypes: [], taskTypes: [], factories: {}, taskProviders: {}, messages: [], diagnostics: new Map(), saveHandlers: [],
         watchers: [], started: [], stopped: [], executed: [], items: [], answers: [], progress: [],
     };
     class Task { constructor(definition, scope, name, source, execution, matcher) { Object.assign(this, { definition, scope, name, source, execution, matcher }); } }
@@ -79,12 +79,18 @@ function makeStub(gameDir, conf) {
         debug: {
             activeDebugSession: undefined,
             registerDebugConfigurationProvider: (t, p) => { rec.debugTypes.push(t); rec.provider = rec.provider || p; return disposable; },
-            registerDebugAdapterDescriptorFactory: (t, f) => { rec.factory = f; return disposable; },
+            registerDebugAdapterDescriptorFactory: (t, f) => {
+                if (rec.factories[t])
+                    throw new Error('a DebugAdapterDescriptorFactory can only be registered once per a type.');
+                rec.factories[t] = f;
+                rec.factory = rec.factory || f;
+                return disposable;
+            },
             onDidChangeActiveDebugSession: () => disposable,
             startDebugging: (folder, config, opts) => { rec.started.push({ folder, config, opts }); return Promise.resolve(true); },
             stopDebugging: s => { rec.stopped.push(s); return Promise.resolve(); },
         },
-        tasks: { registerTaskProvider: (t, p) => { rec.taskTypes.push(t); rec.tasks = p; return disposable; } },
+        tasks: { registerTaskProvider: (t, p) => { rec.taskTypes.push(t); rec.taskProviders[t] = p; rec.tasks = rec.tasks || p; return disposable; } },
         commands: {
             registerCommand: (c, f) => { rec.commands[c] = f; return disposable; },
             executeCommand: (c, ...a) => { rec.executed.push([c, ...a]); return Promise.resolve(); },

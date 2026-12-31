@@ -3,18 +3,18 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "type": "opendream-od",
+            "type": "opendream",
             "request": "launch",
             "name": "Compile and run (OpenDream)"
         },
         {
-            "type": "opendream-od",
+            "type": "opendream",
             "request": "launch",
             "name": "Run without compiling (OpenDream)",
             "compile": false
         },
         {
-            "type": "opendream-od",
+            "type": "opendream",
             "request": "launch",
             "name": "Server only (OpenDream)",
             "clients": 0

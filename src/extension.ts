@@ -2,8 +2,8 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
-    dmeOf, ensureRelease, folderOf, initReleases, OdDebugConfig, programsOf, releases, setting, showError, showReleaseError,
-    storageOf, testPrograms, TYPE, versionOf,
+    dmeOf, ensureRelease, folderOf, initReleases, OdDebugConfig, OLD_TYPE, programsOf, releases, setting, showError,
+    showReleaseError, storageOf, testPrograms, TYPE, versionOf,
 } from './config';
 import { DapMessage } from './dap';
 import { jsonOf } from './paths';
@@ -186,14 +186,17 @@ export function activate(context: vscode.ExtensionContext): void {
         downloadRelease: downloadCommand,
         manageReleases: () => deleteReleasesCommand(running),
     };
+    const adapters = new AdapterFactory(running, log);
     context.subscriptions.push(
         output,
         running,
         ...Object.entries(commands).map(([name, run]) => vscode.commands.registerCommand(`opendreamDebug.${name}`, run)),
-        vscode.debug.registerDebugConfigurationProvider(TYPE, new ConfigProvider()),
+        ...[TYPE, OLD_TYPE].flatMap(type => [
+            vscode.debug.registerDebugAdapterDescriptorFactory(type, adapters),
+            vscode.debug.registerDebugConfigurationProvider(type, new ConfigProvider()),
+            vscode.tasks.registerTaskProvider(type, new TaskProvider(type, log)),
+        ]),
         vscode.debug.registerDebugConfigurationProvider(TYPE, new ConfigProvider(), vscode.DebugConfigurationProviderTriggerKind.Dynamic),
-        vscode.debug.registerDebugAdapterDescriptorFactory(TYPE, new AdapterFactory(running, log)),
-        vscode.tasks.registerTaskProvider(TYPE, new TaskProvider(log)),
         statusButton('opendreamDebug.compile', '$(gear) OD compile', 'Compile the game with OpenDream'),
         statusButton('opendreamDebug.run', '$(play) OD run', 'Run the game on OpenDream without debugging'),
     );

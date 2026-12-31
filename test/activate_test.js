@@ -22,9 +22,16 @@ ext.activate({ subscriptions: [], globalStorageUri: { fsPath: path.join(require(
 const wanted = pkg.contributes.commands.map(c => c.command).sort();
 const got = Object.keys(rec.commands).sort();
 check('commands of package.json registered', JSON.stringify(got) === JSON.stringify(wanted), got.join(','));
-check('debug type registered', rec.debugTypes.includes('opendream-od') && !!rec.factory);
+check('debug type registered', rec.debugTypes.includes('opendream') && !!rec.factory);
+check('old type still registered, but not offered', !!rec.factories['opendream-od'] && rec.debugTypes.filter(x => x === 'opendream-od').length === 1
+    && !rec.taskProviders['opendream-od'].provideTasks().length);
+const [current, old] = pkg.contributes.debuggers;
+check('old type takes the same launch options and is hidden', old.type === 'opendream-od' && old.hiddenWhen === 'true' && !old.languages
+    && !old.configurationSnippets && JSON.stringify(old.configurationAttributes) === JSON.stringify(current.configurationAttributes));
+const oldTask = rec.taskProviders['opendream-od'].resolveTask({ definition: { type: 'opendream-od', action: 'compile' }, name: 'Compile (OpenDream)' });
+check('compile task of the old type resolves', oldTask && oldTask.definition.type === 'opendream-od' && oldTask.execution.args.includes(path.join(gameDir, 'game.dme')));
 const cfg = rec.provider.resolveDebugConfiguration(undefined, {});
-check('F5 with no launch.json resolves', cfg.type === 'opendream-od' && cfg.request === 'launch' && cfg.__folder === gameDir);
+check('F5 with no launch.json resolves', cfg.type === 'opendream' && cfg.request === 'launch' && cfg.__folder === gameDir);
 const tasks = rec.tasks.provideTasks();
 const compile = tasks.find(x => x.definition.action === 'compile');
 check('compile task', compile && compile.matcher === '$opendream-dmcompiler' && compile.execution.exe.endsWith('DMCompiler.exe')

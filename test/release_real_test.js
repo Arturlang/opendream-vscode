@@ -44,9 +44,9 @@ async function main() {
     const v = new t.FakeVsc(cfg);
     const results = [];
     const hr = forSession(v.session, { compiler: bins.compiler, compilerArgs: ['--suppress-unimplemented', '--define', 'CBT'], dme: path.join(scratch, 'game.dme'), json, debounceMs: 50, onResult: x => results.push(x) });
-    const caps = await v.request('initialize', { adapterID: 'opendream-od', linesStartAt1: true, pathFormat: 'path' }, 120000);
+    const caps = await v.request('initialize', { adapterID: 'opendream', linesStartAt1: true, pathFormat: 'path' }, 120000);
     await v.event('initialized', 30000);
-    await v.request('launch', { type: 'opendream-od', request: 'launch' }, 120000);
+    await v.request('launch', { type: 'opendream', request: 'launch' }, 120000);
     const line = t.markLine(scratch, 'BP:outer_call');
     await v.request('setBreakpoints', { source: { path: path.join(scratch, 'game.dm') }, breakpoints: [{ line }] });
     await v.request('setExceptionBreakpoints', { filters: [] });

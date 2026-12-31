@@ -4,7 +4,9 @@ import * as vscode from 'vscode';
 import * as paths from './paths';
 import { CancelToken, Cancelled, LocalRelease, Releases } from './release';
 
-export const TYPE = 'opendream-od';
+export const TYPE = 'opendream';
+/** What the type used to be called. Old launch.json and tasks.json files still use it. */
+export const OLD_TYPE = 'opendream-od';
 
 export interface Settings {
     path: string;

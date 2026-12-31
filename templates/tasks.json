@@ -3,7 +3,7 @@
     "version": "2.0.0",
     "tasks": [
         {
-            "type": "opendream-od",
+            "type": "opendream",
             "action": "compile",
             "label": "Compile (OpenDream)",
             "problemMatcher": "$opendream-dmcompiler",
@@ -11,7 +11,7 @@
         },
         {
             // Only works if opendreamDebug.path is an OpenDream checkout
-            "type": "opendream-od",
+            "type": "opendream",
             "action": "build-engine",
             "label": "Build OpenDream",
             "problemMatcher": "$msCompile"

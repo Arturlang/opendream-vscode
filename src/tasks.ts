@@ -64,10 +64,13 @@ export async function buildEngine(): Promise<void> {
 }
 
 export class TaskProvider implements vscode.TaskProvider {
-    constructor(private readonly log: (line: string) => void) {}
+    constructor(private readonly type: string, private readonly log: (line: string) => void) {}
 
     provideTasks(): vscode.Task[] {
         const tasks: vscode.Task[] = [];
+        // The old type only runs tasks that are already in a tasks.json
+        if (this.type !== TYPE)
+            return tasks;
         try {
             const { compiler, source } = programsOf();
             if (source)
