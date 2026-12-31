@@ -12,7 +12,7 @@ You need Node.js and Python. Run these in a clone of this repository:
     npm install
     npm run build
     python -I pack.py
-    code --install-extension opendream-od-debug-0.4.0.vsix
+    code --install-extension opendream-od-debug-0.5.0.vsix
 
 You can also install the `.vsix` from the `...` menu of the Extensions view with **Install from VSIX...**.
 
