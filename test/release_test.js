@@ -182,6 +182,7 @@ async function main() {
         const game = path.join(root, 'game');
         fs.mkdirSync(game, { recursive: true });
         fs.copyFileSync(path.join(__dirname, 'world', 'game.dme'), path.join(game, 'game.dme'));
+        fs.writeFileSync(path.join(game, 'game.json'), '{}');
         const conf = {
             path: '', version: 'v0.9.0', releaseRepository: REPO, dme: '', compilerArgs: [], serverPort: 25566, startClient: false,
             clientCount: 0, serverCvars: [], clientCvars: [], breakOnRuntime: false, endWhenClientsClose: true, notifications: {},
@@ -191,7 +192,7 @@ async function main() {
         const ext = require('../out/extension.js');
         const extStorage = path.join(root, 'ext-storage');
         ext.activate({ subscriptions: [], globalStorageUri: { fsPath: extStorage } });
-        const cfg = rec.provider.resolveDebugConfiguration(undefined, { compile: false });
+        const cfg = await rec.provider.resolveDebugConfiguration(undefined, { compile: false });
         const out = await rec.provider.resolveDebugConfigurationWithSubstitutedVariables(undefined, cfg);
         check('F5 with a version: downloaded with a progress notification, runs from it',
             out && out.__odRoot === path.join(extStorage, 'releases', 'v0.9.0') && out.__odRelease.commit === 'bbb222'
@@ -204,7 +205,7 @@ async function main() {
         conf.version = 'slow';
         g2.slow = true;
         rec.cancelOnProgress = true;
-        const cfg2 = rec.provider.resolveDebugConfiguration(undefined, { compile: false });
+        const cfg2 = await rec.provider.resolveDebugConfiguration(undefined, { compile: false });
         const out2 = await rec.provider.resolveDebugConfigurationWithSubstitutedVariables(undefined, cfg2);
         g2.slow = false;
         const msg = rec.messages.find(x => x.kind === 'info');
