@@ -125,7 +125,7 @@ A launch configuration can have `dme`, `version`, `openDreamPath`, `clients`, `s
 
     npm test -- --od C:/path/to/OpenDream
 
-These two run a real OpenDream server:
+These two run an OpenDream server:
 
     node test/session_test.js --od C:/path/to/OpenDream --no-client
     node test/hotreload_real_test.js --od C:/path/to/OpenDream
