@@ -271,7 +271,7 @@ export function activate(context: vscode.ExtensionContext): void {
         statusButton('opendreamDebug.run', '$(play) OD run', 'Run the game on OpenDream without debugging'),
     );
     if (vscode.extensions.getExtension(OFFICIAL_EXTENSION))
-        void vscode.window.showWarningMessage('The OpenDream Dev Tools extension uses the same debugger as this one. Disable one of them.');
+        void vscode.window.showWarningMessage('OpenDream Dev Tools registers the same debugger as this extension. Disable OpenDream Dev Tools to debug with this extension.');
 }
 
 export function deactivate(): void {
