@@ -91,6 +91,14 @@ turn hot reload off. To turn it off for good, set `"hotReload": false` in your l
 
 Hot reload needs OpenDream v0.9.0 or newer.
 
+If your DMCompiler has the `--incremental` option, a compile only parses the files you changed. F5, the compile task and
+hot reload share a cache next to the `.dme`, like `game.cache`. It can be around 50 MB and is kept after you stop the
+game, so add it to your `.gitignore`:
+
+    /*.cache
+
+To compile without the cache, turn off `opendreamDebug.incrementalCompile`.
+
 ## Commands
 
 | Command | What it does |
@@ -115,6 +123,7 @@ Hot reload needs OpenDream v0.9.0 or newer.
 | `opendreamDebug.releaseRepository` | `Arturlang/OpenDream` | GitHub repository to download releases from |
 | `opendreamDebug.dme` | first `.dme` in the folder | The `.dme` to compile and run |
 | `opendreamDebug.compilerArgs` | `--suppress-unimplemented --define CBT` | Arguments for DMCompiler |
+| `opendreamDebug.incrementalCompile` | true | Only parse files that changed since the last compile |
 | `opendreamDebug.serverPort` | 25566 | UDP port the server runs on |
 | `opendreamDebug.startClient` | true | Start a client once the world is up |
 | `opendreamDebug.clientCount` | 1 | Number of clients to start |
