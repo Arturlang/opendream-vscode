@@ -27,6 +27,8 @@ export interface Settings {
 /** A launch configuration. The fields with __ are filled in when a session starts. */
 export interface OdDebugConfig extends vscode.DebugConfiguration {
     dme?: string;
+    json_path?: string;
+    preLaunchTask?: unknown;
     compile?: boolean;
     openDreamPath?: string;
     version?: string;
@@ -82,6 +84,25 @@ export function folderOf(config: Overrides = {}): string {
 
 export function dmeOf(config: Overrides = {}): string {
     return paths.findDme(folderOf(config), config.dme || setting('dme'));
+}
+
+/** The compiled json to run and the .dme it was compiled from */
+export function gameOf(config: Overrides = {}): { dme: string; json: string } {
+    if (!config.json_path) {
+        const dme = dmeOf(config);
+        return { dme, json: paths.jsonOf(dme) };
+    }
+    const json = path.resolve(folderOf(config), config.json_path);
+    return { dme: config.dme ? dmeOf(config) : paths.dmeOfJson(json), json };
+}
+
+/** True if the preLaunchTask is one of our compile tasks */
+export function compilesInTask(config: Overrides): boolean {
+    return typeof config.preLaunchTask === 'string' && config.preLaunchTask.startsWith('OpenDream: compile ');
+}
+
+export function shouldCompile(config: Overrides): boolean {
+    return config.compile ?? !(config.json_path || compilesInTask(config));
 }
 
 /** Release tag to run, or '' to use opendreamDebug.path */

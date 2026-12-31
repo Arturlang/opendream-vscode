@@ -6,7 +6,7 @@ const Module = require('module');
 function makeStub(gameDir, conf) {
     const disposable = { dispose() {} };
     const rec = {
-        commands: {}, debugTypes: [], taskTypes: [], factories: {}, taskProviders: {}, messages: [], diagnostics: new Map(), saveHandlers: [],
+        commands: {}, debugTypes: [], taskTypes: [], providers: {}, factories: {}, taskProviders: {}, messages: [], diagnostics: new Map(), saveHandlers: [],
         watchers: [], started: [], stopped: [], executed: [], items: [], answers: [], progress: [],
     };
     class Task { constructor(definition, scope, name, source, execution, matcher) { Object.assign(this, { definition, scope, name, source, execution, matcher }); } }
@@ -78,7 +78,7 @@ function makeStub(gameDir, conf) {
         },
         debug: {
             activeDebugSession: undefined,
-            registerDebugConfigurationProvider: (t, p) => { rec.debugTypes.push(t); rec.provider = rec.provider || p; return disposable; },
+            registerDebugConfigurationProvider: (t, p) => { rec.debugTypes.push(t); rec.provider = rec.provider || p; rec.providers[t] = rec.providers[t] || p; return disposable; },
             registerDebugAdapterDescriptorFactory: (t, f) => {
                 if (rec.factories[t])
                     throw new Error('a DebugAdapterDescriptorFactory can only be registered once per a type.');

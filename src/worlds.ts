@@ -1,4 +1,5 @@
 // Tracks the running worlds and their status bar item, Problems markers and actions
+import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { OdDebugConfig, setting, testPrograms } from './config';
 import {
@@ -88,6 +89,10 @@ export class Worlds implements vscode.Disposable {
     private startHotReload(w: World): void {
         if (!w.programs.compiler) {
             w.od.output("Hot reload is off because there's no DMCompiler next to the server.", 'important');
+            return;
+        }
+        if (!fs.existsSync(w.dme)) {
+            w.od.output(`Hot reload is off because there's no ${w.dme}.`, 'important');
             return;
         }
         w.hr = forSession(w.od, {

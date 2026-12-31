@@ -39,7 +39,7 @@ async function main() {
     const ext = require('../out/extension.js');
     const { setTestPrograms } = require('../out/config.js');
     ext.activate({ subscriptions: [], globalStorageUri: { fsPath: path.join(require('os').tmpdir(), 'od-vscode-test-storage') } });
-    const config = rec.provider.resolveDebugConfiguration(undefined, {});
+    const config = await rec.provider.resolveDebugConfiguration(undefined, {});
     config.clients = 0;
     setTestPrograms({
         server: { exe: process.execPath, prefix: [path.join(__dirname, 'standin_server.js')] },
@@ -158,7 +158,7 @@ async function main() {
     const script = path.join(fake, 'marker.js');
     fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`);
     conf.path = fake;
-    const sly = rec.provider.resolveDebugConfiguration(undefined, {
+    const sly = await rec.provider.resolveDebugConfiguration(undefined, {
         type: 'opendream', request: 'launch', __serverExe: process.execPath, __serverPrefix: [script],
         __compilerExe: process.execPath, __compilerPrefix: [script], __odRoot: odRoot, __odRelease: { tag: 'x' },
     });

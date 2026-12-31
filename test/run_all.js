@@ -7,7 +7,7 @@ const path = require('path');
 const args = process.argv.slice(2);
 const tests = ['release_test.js'];
 if (args.includes('--od') || process.env.OPENDREAM_PATH)
-    tests.push('activate_test.js', 'hotreload_test.js', 'extension_test.js');
+    tests.push('activate_test.js', 'launch_test.js', 'hotreload_test.js', 'extension_test.js');
 else
     console.log('Only running release_test.js. Give an OpenDream build with --od <folder> to run the others.');
 

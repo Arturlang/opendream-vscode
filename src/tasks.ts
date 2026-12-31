@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { dmeOf, folderOf, Overrides, programsOf, setting, TYPE } from './config';
+import { dmeOf, folderOf, gameOf, Overrides, programsOf, setting, TYPE } from './config';
 import { listDmes, Programs, relativeTo } from './paths';
 
 const DM_MATCHER = '$opendream-dmcompiler';
@@ -66,7 +66,12 @@ function dmesToCompile(folder: string): string[] {
 
 export async function compile(config: Overrides = {}): Promise<boolean> {
     const compiler = compilerOf(programsOf(config));
-    return await runTask(compileTask(folderOf(config), dmeOf(config), compiler)) === 0;
+    return await runTask(compileTask(folderOf(config), gameOf(config).dme, compiler)) === 0;
+}
+
+/** Throws if there's nothing to compile with, since VS Code would only say that it can't find the task */
+export function checkCompiler(): void {
+    compilerOf(programsOf());
 }
 
 export async function buildEngine(): Promise<void> {

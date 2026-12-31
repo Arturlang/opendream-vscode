@@ -66,3 +66,7 @@ export function relativeTo(folder: string, file: string): string {
 export function jsonOf(dme: string): string {
     return dme.replace(/\.dme$/i, '.json');
 }
+
+export function dmeOfJson(json: string): string {
+    return json.replace(/\.json$/i, '.dme');
+}

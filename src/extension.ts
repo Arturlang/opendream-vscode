@@ -1,27 +1,63 @@
 // Extension entry point. Registers the commands, the debugger and the tasks.
+import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
-    dmeOf, ensureRelease, folderOf, initReleases, OdDebugConfig, OLD_TYPE, programsOf, releases, setting, showError,
-    showReleaseError, storageOf, testPrograms, TYPE, versionOf,
+    compilesInTask, dmeOf, ensureRelease, folderOf, gameOf, initReleases, OdDebugConfig, OLD_TYPE, programsOf, releases,
+    setting, shouldCompile, showError, showReleaseError, storageOf, testPrograms, TYPE, versionOf,
 } from './config';
 import { DapMessage } from './dap';
-import { jsonOf } from './paths';
+import { jsonOf, relativeTo } from './paths';
 import { releaseName } from './release';
 import { OdSession } from './session';
-import { buildEngine, compile, TaskProvider } from './tasks';
+import { buildEngine, checkCompiler, compile, TaskProvider } from './tasks';
 import { Worlds } from './worlds';
 
 const LAUNCH = { type: TYPE, request: 'launch', name: 'Compile and run (OpenDream)' };
 
 let worlds: Worlds | undefined;
 
+async function prepareTask(): Promise<boolean> {
+    const version = versionOf();
+    if (version) {
+        try {
+            await ensureRelease(version);
+        } catch (e) {
+            showReleaseError(e);
+            return false;
+        }
+    }
+    try {
+        checkCompiler();
+    } catch (e) {
+        showError(e);
+        return false;
+    }
+    return true;
+}
+
+/** The .dme for ${command:CurrentDME}, relative to the game folder. Undefined cancels the launch. */
+function currentDme(config?: OdDebugConfig): string | undefined {
+    try {
+        return relativeTo(folderOf(config), dmeOf(config));
+    } catch (e) {
+        showError(e);
+        return undefined;
+    }
+}
+
+function currentJson(config?: OdDebugConfig): string | undefined {
+    const dme = currentDme(config);
+    return dme && jsonOf(dme);
+}
+
 class ConfigProvider implements vscode.DebugConfigurationProvider {
     provideDebugConfigurations(): vscode.DebugConfiguration[] {
         return [{ ...LAUNCH }];
     }
 
-    resolveDebugConfiguration(folder: vscode.WorkspaceFolder | undefined, config: OdDebugConfig): OdDebugConfig | undefined {
+    async resolveDebugConfiguration(folder: vscode.WorkspaceFolder | undefined,
+        config: OdDebugConfig): Promise<OdDebugConfig | undefined> {
         // F5 with no launch.json
         if (!config.type && !config.request)
             Object.assign(config, LAUNCH);
@@ -34,6 +70,9 @@ class ConfigProvider implements vscode.DebugConfigurationProvider {
             showError(e);
             return undefined;
         }
+        // VS Code runs the preLaunchTask next, so OpenDream has to be there already
+        if (compilesInTask(config) && !await prepareTask())
+            return undefined;
         return config;
     }
 
@@ -52,9 +91,11 @@ class ConfigProvider implements vscode.DebugConfigurationProvider {
         }
         try {
             programsOf(config);
-            dmeOf(config);
-            if (config.compile !== false && !await compile(config))
+            const { json } = gameOf(config);
+            if (shouldCompile(config) && !await compile(config))
                 throw new Error("The game didn't compile. Check the Problems panel.");
+            if (!fs.existsSync(json))
+                throw new Error(`There's no ${path.basename(json)} in ${path.dirname(json)}. Compile the game first.`);
         } catch (e) {
             showError(e);
             return undefined;
@@ -69,7 +110,7 @@ class AdapterFactory implements vscode.DebugAdapterDescriptorFactory {
     createDebugAdapterDescriptor(session: vscode.DebugSession): vscode.DebugAdapterDescriptor {
         const config = session.configuration as OdDebugConfig;
         const programs = programsOf(config);
-        const dme = dmeOf(config);
+        const { dme, json } = gameOf(config);
         const messages = new vscode.EventEmitter<vscode.DebugProtocolMessage>();
         // VS Code drops messages sent before its first request
         let early: DapMessage[] | undefined = [];
@@ -77,7 +118,7 @@ class AdapterFactory implements vscode.DebugAdapterDescriptorFactory {
             serverExe: testPrograms.server?.exe || programs.server,
             serverPrefix: testPrograms.server?.prefix,
             clientExe: programs.client,
-            json: jsonOf(dme),
+            json,
             cwd: path.dirname(dme),
             serverPort: setting('serverPort'),
             clients: setting('startClient') ? config.clients ?? setting('clientCount') : 0,
@@ -187,7 +228,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const running = new Worlds();
     worlds = running;
 
-    const commands: Record<string, () => unknown> = {
+    const commands: Record<string, (config?: OdDebugConfig) => unknown> = {
         compile: compileCommand,
         run: () => startSession(true),
         debug: () => startSession(false),
@@ -198,6 +239,9 @@ export function activate(context: vscode.ExtensionContext): void {
         showWorldActions: () => running.showActions(),
         downloadRelease: downloadCommand,
         manageReleases: () => deleteReleasesCommand(running),
+        // For ${command:...} in launch.json, not in the command palette
+        currentDme,
+        currentJson,
     };
     const adapters = new AdapterFactory(running, log);
     context.subscriptions.push(

@@ -116,6 +116,10 @@
         "type": "opendream",
         "label": "OpenDream",
         "languages": ["dm"],
+        "variables": {
+          "CurrentDME": "opendreamDebug.currentDme",
+          "CurrentJson": "opendreamDebug.currentJson"
+        },
         "configurationAttributes": {
           "launch": {
             "properties": {
@@ -123,10 +127,13 @@
                 "type": "string",
                 "description": "The .dme to compile and run. Overrides the opendreamDebug.dme setting."
               },
+              "json_path": {
+                "type": "string",
+                "description": "The compiled .json to run."
+              },
               "compile": {
                 "type": "boolean",
-                "default": true,
-                "description": "Compile the game before starting it."
+                "description": "Compile the game before starting it. It's on by default, unless json_path is set or preLaunchTask is an OpenDream compile task."
               },
               "openDreamPath": {
                 "type": "string",
@@ -196,6 +203,10 @@
         "label": "OpenDream",
         "deprecated": "Use opendream instead.",
         "hiddenWhen": "true",
+        "variables": {
+          "CurrentDME": "opendreamDebug.currentDme",
+          "CurrentJson": "opendreamDebug.currentJson"
+        },
         "configurationAttributes": {
           "launch": {
             "properties": {
@@ -203,10 +214,13 @@
                 "type": "string",
                 "description": "The .dme to compile and run. Overrides the opendreamDebug.dme setting."
               },
+              "json_path": {
+                "type": "string",
+                "description": "The compiled .json to run."
+              },
               "compile": {
                 "type": "boolean",
-                "default": true,
-                "description": "Compile the game before starting it."
+                "description": "Compile the game before starting it. It's on by default, unless json_path is set or preLaunchTask is an OpenDream compile task."
               },
               "openDreamPath": {
                 "type": "string",
