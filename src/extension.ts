@@ -71,6 +71,8 @@ class AdapterFactory implements vscode.DebugAdapterDescriptorFactory {
         const programs = programsOf(config);
         const dme = dmeOf(config);
         const messages = new vscode.EventEmitter<vscode.DebugProtocolMessage>();
+        // VS Code drops messages sent before its first request
+        let early: DapMessage[] | undefined = [];
         const od = new OdSession({
             serverExe: testPrograms.server?.exe || programs.server,
             serverPrefix: testPrograms.server?.prefix,
@@ -86,7 +88,12 @@ class AdapterFactory implements vscode.DebugAdapterDescriptorFactory {
             noDebug: !!config.noDebug,
             stopOnEntry: !!config.stopOnEntry,
             hotReload: config.hotReload !== false,
-        }, msg => messages.fire(msg), this.log);
+        }, msg => {
+            if (early)
+                early.push(msg);
+            else
+                messages.fire(msg);
+        }, this.log);
         this.running.add(session, od, programs, dme);
         const rel = config.__odRelease;
         if (rel)
@@ -95,7 +102,13 @@ class AdapterFactory implements vscode.DebugAdapterDescriptorFactory {
             od.output(`Running ${programs.server}.`);
         return new vscode.DebugAdapterInlineImplementation({
             onDidSendMessage: messages.event,
-            handleMessage: msg => od.handle(msg as DapMessage),
+            handleMessage: msg => {
+                const waiting = early || [];
+                early = undefined;
+                for (const m of waiting)
+                    messages.fire(m);
+                od.handle(msg as DapMessage);
+            },
             dispose: () => {
                 od.dispose();
                 messages.dispose();
