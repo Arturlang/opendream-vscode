@@ -44,6 +44,9 @@ for running without compiling and for running only the server. `templates/settin
 likely to change, and `templates/tasks.json` lets you compile with Ctrl+Shift+B. For /tg/station, use the files in
 `templates/tg`.
 
+Launch configurations for the OpenDream Dev Tools extension work too, like **Launch OpenDream** in /tg/station. Both
+extensions use the same debugger, so disable OpenDream Dev Tools if you have it installed.
+
 ## What F5 does
 
 1. It compiles the game. If there are errors, they show up in the Problems panel and nothing starts.
@@ -52,6 +55,9 @@ likely to change, and `templates/tasks.json` lets you compile with Ctrl+Shift+B.
 
 `world.log` and runtime errors go to the Debug Console. The full server and client logs are in the **OpenDream** output
 channel.
+
+If your launch configuration has a `json_path`, F5 runs that file without compiling the game first. Set
+`"compile": true` to compile it, or use a `preLaunchTask` like `OpenDream: compile tgstation.dme`.
 
 Shift+F5 stops the server and the clients. Closing the last client does the same. Ctrl+F5 runs the game without the
 debugger.
@@ -118,8 +124,8 @@ Hot reload needs OpenDream v0.9.0 or newer.
 | `opendreamDebug.endWhenClientsClose` | true | Stop the server when you close the last client |
 | `opendreamDebug.notifications` | all on | Which hot reload notifications to show |
 
-A launch configuration can have `dme`, `version`, `openDreamPath`, `clients`, `serverCvars`, `clientCvars`, `compile`,
-`stopOnEntry` and `hotReload`. VS Code describes each one as you type.
+A launch configuration can have `dme`, `json_path`, `version`, `openDreamPath`, `clients`, `serverCvars`,
+`clientCvars`, `compile`, `stopOnEntry` and `hotReload`. VS Code describes each one as you type.
 
 ## Tests
 
